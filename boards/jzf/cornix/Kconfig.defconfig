@@ -46,10 +46,6 @@ endif # peripheral boards
 # Common options for both sides
 if BOARD_CORNIX_LEFT  || BOARD_CORNIX_PH_LEFT || BOARD_CORNIX_RIGHT
 
-
-config BOARD_CORNIX_CHARGER
-    default y
-
 config ZMK_SPLIT
 	default y
 

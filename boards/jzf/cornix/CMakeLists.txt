@@ -1,5 +1,4 @@
 zephyr_library()
-zephyr_library_sources(pinmux.c)
 # Unconditional: cornix.dtsi declares the csoff behavior for every cornix
 # board, and soft off must keep working even without the indicator shield
 # (the LED flash degrades to a weak no-op there).

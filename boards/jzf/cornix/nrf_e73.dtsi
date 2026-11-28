@@ -9,6 +9,8 @@
         zmk,battery = &vbatt;
     };
 
+    /* &adc 3 (AIN3) is wired to P0.05 through the battery voltage divider, so
+     * P0.05 must remain an analog input and never be driven as a GPIO output. */
     vbatt: vbatt {
         compatible = "zmk,battery-voltage-divider";
         io-channels = <&adc 3>;
