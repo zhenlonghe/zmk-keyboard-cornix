@@ -103,7 +103,7 @@ you have two solutions
 - [x] ec11 encoder, since v2.2
 - [x] no-SD image, since v2.3
 - [x] support various of dongles
-- [x] upgrade to zephyr4.1 and lvgl9, since v2.7 (dongle screen still disabled)
+- [x] upgrade to zephyr4.1 and lvgl9, since v2.7 (`dongle_display` enabled; `dongle_screen` still disabled)
 - [x] RGB status indicator (battery / charging / connection / caps-lock)
 - [x] BLE dual-disconnect fast-recovery fallback
 - [x] firmware-halt self-recovery (fatal-error cold reboot + hardware watchdog)
@@ -298,9 +298,9 @@ west update
 Edit the `build.yaml` file, add:
 
 > [!NOTE]
-> 1. If you are using (default) cornix without dongle, choose "cornix_left", "cornix_right" and "reset".
-> 2. If you are using cornix with dongle, choose "cornix_dongle". "cornix_left_for_dongle", "cornix_right" and "reset".
-> 3. Add "cornix_indicator" shield to enable RGB led light. Animations time out and the LED rail is gated off when idle, so the extra power draw is modest.
+> 1. If you are using (default) cornix without dongle, choose "cornix_left", "cornix_right" and "cornix_settings_reset" (both halves share the same flash layout, so one reset image works for both).
+> 2. If you are using cornix with dongle, choose "cornix_dongle", "cornix_left_for_dongle", "cornix_right" and "cornix_settings_reset".
+> 3. The `cornix_indicator` shield is enabled by default for RGB status indicators, BLE dual-disconnect fallback, and halt recovery (animations time out and the LED rail is gated off when idle, so the extra power draw is modest; drop it for a minimal no-LED build).
 
 ```yaml
 include:
@@ -311,29 +311,29 @@ include:
     artifact-name: cornix_dongle
 
   - board: cornix_ph_left
-    # shield: cornix_indicator
+    shield: cornix_indicator
     artifact-name: cornix_left_for_dongle
 
   # Use cornix without dongle
   - board: cornix_left
-    # shield: cornix_indicator
+    shield: cornix_indicator
     artifact-name: cornix_left
 
   - board: cornix_right
-    # shield: cornix_indicator
+    shield: cornix_indicator
     artifact-name: cornix_right
 
-  - board: cornix_right
+  - board: cornix_left
     shield: settings_reset
-    artifact-name: reset
+    artifact-name: cornix_settings_reset
 ```
 
 ### 4. Build Firmware
 
 Use your preferred method to build
 
-- no need to recovery the sd since 2.3
-- falsh reset.uf2 both side of cornix
+- no need to recover the sd since 2.3
+- flash `cornix_settings_reset.uf2` on both sides of cornix
 - flash left and right uf2 files
 - reset both side at the same time.
 
@@ -434,10 +434,10 @@ If you prefer to build this project locally without adding it as a dependency in
 
    Replace `/full/absolute/path/to/zmk-keyboard-cornix` with the actual absolute path where you cloned this repository.
 
-3. **Build the firmware**:
+3. **Build the firmware** (pass `-DZMK_CONFIG` to select the keymap directory, or use `./build-docker.sh [all|left|right|ph_left|reset]` directly):
    ```bash
-   west build -b cornix_left
-   west build -b cornix_right
+   west build -b cornix_left -- -DSHIELD=cornix_indicator -DZMK_CONFIG=/full/absolute/path/to/zmk-keyboard-cornix/config
+   west build -b cornix_right -- -DSHIELD=cornix_indicator -DZMK_CONFIG=/full/absolute/path/to/zmk-keyboard-cornix/config
    ```
 
 This method allows you to use the Cornix shield without modifying your existing ZMK configuration's west.yaml file.

@@ -38,13 +38,11 @@ include:
     shield: cornix_indicator
     artifact-name: cornix_right_peripheral_nosd
 
+  # Both halves share the same nRF52840 flash layout (nrf_e73.dtsi), so a
+  # single settings_reset image works for left, ph_left, and right.
   - board: cornix_left
     shield: settings_reset
-    artifact-name: cornix_left_settings_reset
-
-  - board: cornix_right
-    shield: settings_reset
-    artifact-name: cornix_right_settings_reset
+    artifact-name: cornix_settings_reset
 
   - board: nice_nano/nrf52840/zmk
     shield: settings_reset

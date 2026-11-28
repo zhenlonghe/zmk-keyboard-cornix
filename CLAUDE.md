@@ -13,10 +13,10 @@ Community ZMK firmware for the Cornix split ergonomic keyboard (nRF52840, Ebyte 
 ### Build (local, Docker — primary method)
 
 ```bash
-./build-docker.sh [all|left|right] [--update]
+./build-docker.sh [all|left|right|ph_left|reset] [--update]
 ```
 
-Clones/caches ZMK under `.build/zmk-docker/`, builds `cornix_left` + `cornix_right` with the `cornix_indicator` shield, and copies `.uf2` outputs into `firmware/`. ZMK is checked out at the SHA pinned in `config/west.yml` (re-fetched automatically when the pin changes), so local builds match CI; `--update` only re-runs `west update` for ZMK's own deps. It auto-starts OrbStack/Docker Desktop on macOS. It does not fetch `zmk-dongle-display` and only builds the two halves — dongle targets are CI-only.
+Clones/caches ZMK under `.build/zmk-docker/`, builds `cornix_left` + `cornix_right` (default `all`), `cornix_ph_left` (`ph_left`), or the shared `settings_reset` image (`reset`), and copies `.uf2` outputs into `firmware/`. ZMK is checked out at the SHA pinned in `config/west.yml` (re-fetched automatically when the pin changes), so local builds match CI; `--update` only re-runs `west update` for ZMK's own deps. It auto-starts OrbStack/Docker Desktop on macOS. It does not fetch `zmk-dongle-display` — dongle targets are CI-only.
 
 ### Keymap diagram
 
@@ -60,7 +60,7 @@ Hardware facts that constrain edits:
 - **No-SoftDevice flash layout.** Partitions in `nrf_e73.dtsi`: 4K stub, 844K code at `0x1000`, 128K storage, 48K boot. The board targets bake this in; the dongle/`nice_nano` targets in `build.yaml` get it via the `nrf52840-nosd` snippet. `.uf2` files flash directly.
 - **RC-only LFCLK** — the E73 module has no 32.768 kHz crystal. Keep `CONFIG_CLOCK_CONTROL_NRF_K32SRC_RC` + `_RC_CALIBRATION`; never switch to XTAL.
 - **Matrix**: `zmk,kscan-gpio-matrix`, col2row, 4 rows × 7 cols per half. The two halves use *different, swapped* row/col pins (see each `.dts`); the right half applies `col-offset = <7>` onto the 14-column `default_transform`.
-- `pinmux.c` drives P0.05 low at init to enable the onboard charger (`CONFIG_BOARD_CORNIX_CHARGER`). There is no `CONFIG_BOARD_CORNIX` symbol — guard per-board code with `CONFIG_BOARD_CORNIX_LEFT`/`_RIGHT`/`_PH_LEFT`.
+- `P0.05` (`AIN3`, `&adc 3`) is the `vbatt` voltage-divider input (never drive `P0.05` as GPIO; an old `pinmux.c` template that drove it low was removed). There is no `CONFIG_BOARD_CORNIX` symbol — guard per-board code with `CONFIG_BOARD_CORNIX_LEFT`/`_RIGHT`/`_PH_LEFT`.
 - P0.09/P0.10 (NFC pads) are matrix columns; `cornix.dtsi` sets `&uicr { nfct-pins-as-gpios; }` to keep them GPIOs.
 - **Split-link timing**: halves need a forced sync every ~45 ms for RC-clock drift. `cornix_left` runs 11.25 ms / latency 3; the USB-powered dongle runs 7.5 ms / latency 5. A runtime idle-aware conn-param switch was tried and removed — it caused split disconnects (see `boards/jzf/cornix/CMakeLists.txt`).
 - Encoders (`alps,ec11`) are declared disabled in `cornix_sensors.dtsi` and enabled per-half in the `.dts`.
@@ -69,7 +69,7 @@ Hardware facts that constrain edits:
 ### Shields (`boards/shields/`)
 
 - **`cornix_indicator`** — holds all custom C in the repo; despite the name it also implements the reliability features:
-  - `cornix_indicator.c` (~900 lines) — RGB status LED engine (battery / charging / BLE profile / peer link / caps-lock), LED power-rail gating via `zmk,ext-power-generic`, a `k_work_delayable` render loop, and the BLE dual-disconnect recovery driver. Subscribes to ZMK events and links against **ZMK-internal symbols** (`zmk/split/transport/central.h`, `zmk/workqueue.h`, …) — this is why the ZMK revision is pinned.
+  - `cornix_indicator.c` (~950 lines) — RGB status LED engine (battery / charging / BLE profile / peer link / caps-lock), LED power-rail gating via `zmk,ext-power-generic`, a `k_work_delayable` render loop, and the BLE dual-disconnect recovery driver. Tracks central-side split links via Zephyr's `BT_CONN_CB_DEFINE` (`BT_CONN_ROLE_CENTRAL`) and links against some **ZMK-internal symbols** (`zmk/workqueue.h`, `zmk_listener_activity`, …) — this is why the ZMK revision is pinned.
   - `cornix_recovery.c` — firmware-halt self-recovery: overrides `k_sys_fatal_error_handler` to cold-reboot instead of halting, a 30 s hardware watchdog armed lazily on the first feed from the indicator loop, and a crash counter retained in **GPREGRET2** (GPREGRET1 belongs to the UF2 bootloader). 3 consecutive crashes → `bootmode_set(BOOTLOADER)`; beyond that → lock-free System OFF to save the battery.
   - `reconnect_policy.h` — header-only pure state machine (arm / schedule / cancel) for the dual-disconnect fallback. **Keep it free of Zephyr dependencies** — `tests/reconnect_policy_test.c` compiles it standalone.
   - `cornix_indicator.overlay` enables `spi3` + `ws2812` + `led_power` (all declared `disabled` in the board dtsi) and exports the `status-ws2812` / `status-led-power` aliases the C code resolves via `DT_ALIAS`.

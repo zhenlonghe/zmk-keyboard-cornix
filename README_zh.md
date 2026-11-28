@@ -101,7 +101,7 @@ description = "Focus next agent needing attention"
 - [x] ec11 编码器，自 v2.2
 - [x] 无 SD 镜像，自 v2.3
 - [x] 支持各种适配器
-- [x] 升级到 zephyr4.1 和 lvgl9，自 v2.7（适配器屏幕仍禁用）
+- [x] 升级到 zephyr4.1 和 lvgl9，自 v2.7（已启用 `dongle_display`，`dongle_screen` 仍禁用）
 - [x] RGB 状态指示（电池 / 充电 / 连接 / 大写锁定）
 - [x] BLE 双断链快速恢复兜底
 - [x] 固件停机自恢复（fatal 错误冷重启 + 硬件看门狗）
@@ -294,9 +294,9 @@ west update
 编辑 `build.yaml` 文件，添加：
 
 > [!NOTE]
-> 1. 如果您使用（默认）无适配器的 cornix，请选择 "cornix_left"、"cornix_right" 和 "reset"。
-> 2. 如果您将 cornix 与适配器一起使用，请选择 "cornix_dongle"。"cornix_left_for_dongle"、"cornix_right" 和 "reset"。
-> 3. 添加 "cornix_indicator" 扩展板以启用 RGB led 灯。动画会自动超时熄灭、空闲时切断 LED 供电，额外功耗不大。
+> 1. 如果您使用（默认）无适配器的 cornix，请选择 "cornix_left"、"cornix_right" 和 "cornix_settings_reset"（左右两半闪存分区一致，共用同一份 reset 固件）。
+> 2. 如果您将 cornix 与适配器一起使用，请选择 "cornix_dongle"、"cornix_left_for_dongle"、"cornix_right" 和 "cornix_settings_reset"。
+> 3. 默认包含 `cornix_indicator` 扩展板以启用 RGB 状态指示、BLE 双断链兜底和停机自恢复（动画自动超时并切断 LED 供电，额外功耗很小；如不需要可删去该行）。
 
 ```yaml
 include:
@@ -307,21 +307,21 @@ include:
     artifact-name: cornix_dongle
 
   - board: cornix_ph_left
-    # shield: cornix_indicator
+    shield: cornix_indicator
     artifact-name: cornix_left_for_dongle
 
   # 使用不带适配器的 cornix
   - board: cornix_left
-    # shield: cornix_indicator
+    shield: cornix_indicator
     artifact-name: cornix_left
 
   - board: cornix_right
-    # shield: cornix_indicator
+    shield: cornix_indicator
     artifact-name: cornix_right
 
-  - board: cornix_right
+  - board: cornix_left
     shield: settings_reset
-    artifact-name: reset
+    artifact-name: cornix_settings_reset
 ```
 
 ### 4. 构建固件
@@ -329,7 +329,7 @@ include:
 使用您喜欢的方法构建
 
 - 自 2.3 版本以来无需恢复 SD
-- 在 cornix 的两侧刷入 reset.uf2
+- 在 cornix 的两侧刷入 `cornix_settings_reset.uf2`
 - 刷入左、右 uf2 文件
 - 同时重置两侧
 
@@ -434,10 +434,10 @@ projects:
 
    将 `/full/absolute/path/to/zmk-keyboard-cornix` 替换为您克隆此仓库的实际绝对路径。
 
-3. **构建固件**：
+3. **构建固件**（需通过 `-DZMK_CONFIG` 指定键位目录，也可直接使用仓库内的 `./build-docker.sh [all|left|right|ph_left|reset]`）：
    ```bash
-   west build -b cornix_left
-   west build -b cornix_right
+   west build -b cornix_left -- -DSHIELD=cornix_indicator -DZMK_CONFIG=/full/absolute/path/to/zmk-keyboard-cornix/config
+   west build -b cornix_right -- -DSHIELD=cornix_indicator -DZMK_CONFIG=/full/absolute/path/to/zmk-keyboard-cornix/config
    ```
 
 此方法允许您使用 Cornix 扩展板而不修改您现有 ZMK 配置的 west.yaml 文件。

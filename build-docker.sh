@@ -11,11 +11,13 @@ UPDATE=0
 
 usage() {
     cat <<'EOF'
-Usage: ./build-docker.sh [all|left|right] [--update]
+Usage: ./build-docker.sh [all|left|right|ph_left|reset] [--update]
 
-  all       Build both halves (default)
-  left      Build the left/central half only
-  right     Build the right/peripheral half only
+  all       Build both split-direct halves: left + right (default)
+  left      Build the left/central half (cornix_left + cornix_indicator)
+  right     Build the right/peripheral half (cornix_right + cornix_indicator)
+  ph_left   Build the dongle-mode left peripheral (cornix_ph_left + cornix_indicator)
+  reset     Build the shared settings_reset image for both halves
   --update  Re-run `west update` for ZMK's dependencies before building
 
 ZMK itself is checked out at the revision pinned in config/west.yml (the
@@ -25,7 +27,7 @@ EOF
 
 for arg in "$@"; do
     case "$arg" in
-    all | left | right)
+    all | left | right | ph_left | reset)
         TARGET="$arg"
         ;;
     --update)
@@ -141,12 +143,32 @@ build_right() {
         -DZMK_EXTRA_MODULES=/config
 }
 
+build_ph_left() {
+    west build -p auto -d build/cornix-ph-left -b cornix_ph_left -- \
+        -DSHIELD=cornix_indicator \
+        -DZMK_CONFIG=/config/config \
+        -DZMK_EXTRA_MODULES=/config
+}
+
+build_reset() {
+    west build -p auto -d build/cornix-reset -b cornix_left -- \
+        -DSHIELD=settings_reset \
+        -DZMK_CONFIG=/config/config \
+        -DZMK_EXTRA_MODULES=/config
+}
+
 case "$target" in
 left)
     build_left
     ;;
 right)
     build_right
+    ;;
+ph_left)
+    build_ph_left
+    ;;
+reset)
+    build_reset
     ;;
 all)
     build_left
@@ -165,4 +187,16 @@ if [[ "$TARGET" == "all" || "$TARGET" == "right" ]]; then
     cp "$WORKSPACE_DIR/zmk/app/build/cornix-right/zephyr/zmk.uf2" \
         "$FIRMWARE_DIR/cornix_right_peripheral_nosd.uf2"
     echo "Built: firmware/cornix_right_peripheral_nosd.uf2"
+fi
+
+if [[ "$TARGET" == "ph_left" ]]; then
+    cp "$WORKSPACE_DIR/zmk/app/build/cornix-ph-left/zephyr/zmk.uf2" \
+        "$FIRMWARE_DIR/cornix_left_dongle_peripheral_nosd.uf2"
+    echo "Built: firmware/cornix_left_dongle_peripheral_nosd.uf2"
+fi
+
+if [[ "$TARGET" == "reset" ]]; then
+    cp "$WORKSPACE_DIR/zmk/app/build/cornix-reset/zephyr/zmk.uf2" \
+        "$FIRMWARE_DIR/cornix_settings_reset.uf2"
+    echo "Built: firmware/cornix_settings_reset.uf2"
 fi
