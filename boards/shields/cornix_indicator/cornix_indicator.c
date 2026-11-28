@@ -220,6 +220,10 @@ static struct cornix_reconnect_policy reconnect_policy;
 static struct k_work_delayable reconnect_recovery_work;
 static int64_t last_key_activity = -RECONNECT_RECENT_ACTIVITY_MS;
 static atomic_t peer_conn_count = ATOMIC_INIT(0);
+#if IS_ENABLED(CONFIG_ZMK_USB)
+/* Guarded by state_mutex; see the zmk_usb_conn_state_changed handler. */
+static bool usb_hid_was_ready;
+#endif
 #endif
 
 static bool color_equal(struct color a, struct color b) {
@@ -840,9 +844,15 @@ static int indicator_listener(const zmk_event_t *eh) {
         /* VBUS charging is sampled in indicator_work_handler, so USB
          * plug/unplug must kick the worker immediately. */
         need_kick = true;
-        if (zmk_usb_is_hid_ready()) {
+        /* ZMK's usb.c raises this event on every USB status callback,
+         * including host suspend/resume, so prefer USB only on the edge into
+         * HID-ready (plug-in / enumeration). Otherwise a manual &out OUT_TOG
+         * to BLE would be reverted every time the host sleeps or wakes. */
+        bool hid_ready = zmk_usb_is_hid_ready();
+        if (hid_ready && !usb_hid_was_ready) {
             prefer_usb = true;
         }
+        usb_hid_was_ready = hid_ready;
     }
 #endif
 
