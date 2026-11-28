@@ -164,10 +164,49 @@ SYS_INIT(cornix_crash_recovery_init, APPLICATION, CONFIG_APPLICATION_INIT_PRIORI
 /* Six times the indicator's awake-idle poll interval. */
 #define RECOVERY_WDT_TIMEOUT_MS 30000
 
+/* The feeder runs on ZMK's low-prio queue, but keymap/behavior processing,
+ * kscan and most ZMK work run on the system workqueue. A wedged system queue
+ * leaves the keyboard dead while the low-prio loop keeps feeding, so the feed
+ * is also gated on a system-queue heartbeat. Two missed beats (vs. NVS/flash
+ * work that blocks it for at most hundreds of ms) count as stuck; worst case
+ * the SoC resets ~STALE + TIMEOUT after the queue wedges.
+ */
+#define SYSQ_HEARTBEAT_MS 10000
+#define SYSQ_STALE_MS (2 * SYSQ_HEARTBEAT_MS)
+
 static const struct device *const wdt = DEVICE_DT_GET(DT_NODELABEL(wdt0));
 
 static bool wdt_attempted;
 static int wdt_channel = -1;
+static bool sysq_stale_logged;
+/* 32-bit uptime so reads are atomic on Cortex-M4; unsigned subtraction keeps
+ * the age correct across the 49-day wrap. */
+static atomic_t sysq_last_beat;
+
+static void sysq_heartbeat_handler(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(sysq_heartbeat_work, sysq_heartbeat_handler);
+
+static void sysq_heartbeat_handler(struct k_work *work) {
+    ARG_UNUSED(work);
+
+    atomic_set(&sysq_last_beat, (atomic_val_t)k_uptime_get_32());
+    k_work_schedule(&sysq_heartbeat_work, K_MSEC(SYSQ_HEARTBEAT_MS));
+}
+
+static bool sysq_alive(void) {
+    uint32_t age = k_uptime_get_32() - (uint32_t)atomic_get(&sysq_last_beat);
+
+    if (age <= SYSQ_STALE_MS) {
+        sysq_stale_logged = false;
+        return true;
+    }
+    if (!sysq_stale_logged) {
+        sysq_stale_logged = true;
+        LOG_ERR("System workqueue heartbeat stale (%u ms); withholding watchdog feed",
+                (unsigned int)age);
+    }
+    return false;
+}
 
 /* Armed lazily from the first feed so a keyboard whose feeder never starts
  * (e.g. LED init failure keeps the indicator loop from running) degrades to
@@ -207,10 +246,13 @@ static void arm_watchdog(void) {
 void cornix_recovery_feed(void) {
     if (!wdt_attempted) {
         wdt_attempted = true;
+        /* Seed the beat so the first feeds don't race the first heartbeat. */
+        atomic_set(&sysq_last_beat, (atomic_val_t)k_uptime_get_32());
+        k_work_schedule(&sysq_heartbeat_work, K_MSEC(SYSQ_HEARTBEAT_MS));
         arm_watchdog();
     }
 
-    if (wdt_channel >= 0) {
+    if (wdt_channel >= 0 && sysq_alive()) {
         wdt_feed(wdt, wdt_channel);
     }
 }
