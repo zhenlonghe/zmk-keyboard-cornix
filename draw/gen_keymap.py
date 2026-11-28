@@ -100,9 +100,9 @@ NOTES = [
 ]
 LAYER_NOTES = {  # by display-name
     "Number": ("BOOT = 进入 bootloader 刷固件", "#c0392b"),
-    "Symbol": ("BT 0/1/2 = 切换蓝牙配置；BOOT = bootloader", "#3399FF"),
+    "Symbol": ("BT 0–4 = 切换蓝牙配置；BOOT = bootloader", "#3399FF"),
     "Navigation": ("右手数字小键盘 (kp)；⌃⌘Q = 锁屏", "#a20025"),
-    "Function": ("BT CLR = 清除所有蓝牙配对；CLR 0/1/2 = 只清除对应 profile\n"
+    "Function": ("BT CLR / CLR 0–4 = 长按 1s 清除全部或单个蓝牙配对；OUT = 切换 USB/蓝牙输出\n"
                  "Herdr 键簇 (⌃⌥ 由 Herdr 接住)：1–6 = Agent 1–6；A = 跳到需关注的 Agent；P/N = 上/下一个 Agent\n"
                  "O = 通知目标；L = 上一个 pane；Z = zoom；左旋钮 = 上/下一个 workspace", "#60a917"),
 }
@@ -214,6 +214,12 @@ def binding_to_key(tok, defines, layers):
         return Key(args[0].replace("BT_", "BT ").replace("_ALL", ""), "", "bt")
     if b == "hold_bt":
         return Key(args[0].replace("BT_", "BT ").replace("_ALL_CMD", ""), "hold 1s", "bt")
+    if b == "hold_bt_clr":
+        return Key(f"CLR {args[0]}", "hold 1s", "bt")
+    if b == "out":
+        lbl = {"OUT_TOG": "OUT", "OUT_USB": "USB", "OUT_BLE": "BLE"}.get(args[0], args[0])
+        sub = {"OUT_TOG": "USB/BT"}.get(args[0], "")
+        return Key(lbl, sub, "bt")
     m = re.fullmatch(r"bt_clr(\d)", b)
     if m:
         return Key(f"CLR {m.group(1)}", "BT", "bt")
@@ -222,7 +228,7 @@ def binding_to_key(tok, defines, layers):
         if args[0] in MOD_SYM:
             return Key(main, sub, "mod")
         return Key(main, sub)
-    if b in ("hml", "hmr", "mt", "hm"):
+    if b in ("hml", "hmr", "tmt", "mt", "hm"):
         main, _ = keycode_label(args[1])
         return Key(main, MOD_SYM.get(args[0], args[0]))
     if b in ("vlt", "lt"):
@@ -298,7 +304,7 @@ def comment_label(tok):
         return ""
     if b == "kp":
         return comment_key(args[0])
-    if b in ("hml", "hmr", "mt", "hm"):
+    if b in ("hml", "hmr", "tmt", "mt", "hm"):
         return f"{comment_key(args[1])}/{COMMENT_HOLD.get(args[0], args[0])}"
     if b in ("vlt", "lt"):
         return f"{comment_key(args[1])}/{args[0].title()}"
@@ -306,6 +312,10 @@ def comment_label(tok):
         return "Boot"
     if b == "bt" and args[0] == "BT_SEL":
         return f"BT {args[1]}"
+    if b == "hold_bt_clr":
+        return f"Hold Clr {args[0]}"
+    if b == "out":
+        return {"OUT_TOG": "USB/BT", "OUT_USB": "USB", "OUT_BLE": "BLE"}.get(args[0], args[0])
     m = re.fullmatch(r"bt_clr(\d)", b)
     if m:
         return f"Clr BT {m.group(1)}"

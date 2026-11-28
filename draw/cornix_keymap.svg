@@ -564,10 +564,12 @@
 <text x="230.0" y="975.6" font-size="10" fill="#ffffff" text-anchor="middle" font-weight="bold">BT 2</text>
 </g>
 <g>
-<rect x="270.0" y="965.2" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
+<rect x="270.0" y="965.2" width="40" height="40" rx="5" fill="#5C8CCA" stroke="#2f5f9e"/>
+<text x="290.0" y="988.8" font-size="10" fill="#ffffff" text-anchor="middle" font-weight="bold">BT 3</text>
 </g>
 <g transform="rotate(11.93 334.5 988.5)">
-<rect x="314.5" y="968.5" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
+<rect x="314.5" y="968.5" width="40" height="40" rx="5" fill="#5C8CCA" stroke="#2f5f9e"/>
+<text x="334.5" y="992.1" font-size="10" fill="#ffffff" text-anchor="middle" font-weight="bold">BT 4</text>
 </g>
 <g transform="rotate(23.00 376.2 1003.5)">
 <rect x="356.2" y="983.5" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
@@ -591,7 +593,7 @@
 <rect x="670.0" y="962.0" width="40" height="40" rx="5" fill="#c0392b" stroke="#7b1d12"/>
 <text x="690.0" y="985.6" font-size="10" fill="#ffffff" text-anchor="middle" font-weight="bold">BOOT</text>
 </g>
-<text x="122" y="1074" font-size="10" fill="#3399FF"><tspan font-weight="bold">Symbol 层:</tspan> BT 0/1/2 = 切换蓝牙配置；BOOT = bootloader</text>
+<text x="122" y="1074" font-size="10" fill="#3399FF"><tspan font-weight="bold">Symbol 层:</tspan> BT 0–4 = 切换蓝牙配置；BOOT = bootloader</text>
 <rect x="315.0" y="1145" width="210" height="30" fill="#a20025" stroke="#6F0000"/>
 <text x="420.0" y="1165.0" font-size="15" fill="#ffffff" text-anchor="middle" font-weight="bold">Navigation</text>
 <g>
@@ -792,7 +794,9 @@
 <text x="150.0" y="1613.0" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">hold 1s</text>
 </g>
 <g>
-<rect x="170.0" y="1580.0" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
+<rect x="170.0" y="1580.0" width="40" height="40" rx="5" fill="#5C8CCA" stroke="#2f5f9e"/>
+<text x="190.0" y="1600.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">OUT</text>
+<text x="190.0" y="1613.0" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">USB/BT</text>
 </g>
 <g>
 <rect x="210.0" y="1570.0" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
@@ -925,23 +929,27 @@
 <g>
 <rect x="130.0" y="1702.0" width="40" height="40" rx="5" fill="#5C8CCA" stroke="#2f5f9e"/>
 <text x="150.0" y="1722.0" font-size="8" fill="#ffffff" text-anchor="middle" font-weight="bold">CLR 0</text>
-<text x="150.0" y="1735.0" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">BT</text>
+<text x="150.0" y="1735.0" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">hold 1s</text>
 </g>
 <g>
 <rect x="170.0" y="1702.0" width="40" height="40" rx="5" fill="#5C8CCA" stroke="#2f5f9e"/>
 <text x="190.0" y="1722.0" font-size="8" fill="#ffffff" text-anchor="middle" font-weight="bold">CLR 1</text>
-<text x="190.0" y="1735.0" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">BT</text>
+<text x="190.0" y="1735.0" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">hold 1s</text>
 </g>
 <g>
 <rect x="210.0" y="1692.0" width="40" height="40" rx="5" fill="#5C8CCA" stroke="#2f5f9e"/>
 <text x="230.0" y="1712.0" font-size="8" fill="#ffffff" text-anchor="middle" font-weight="bold">CLR 2</text>
-<text x="230.0" y="1725.0" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">BT</text>
+<text x="230.0" y="1725.0" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">hold 1s</text>
 </g>
 <g>
-<rect x="270.0" y="1705.2" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
+<rect x="270.0" y="1705.2" width="40" height="40" rx="5" fill="#5C8CCA" stroke="#2f5f9e"/>
+<text x="290.0" y="1725.2" font-size="8" fill="#ffffff" text-anchor="middle" font-weight="bold">CLR 3</text>
+<text x="290.0" y="1738.2" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">hold 1s</text>
 </g>
 <g transform="rotate(11.93 334.5 1728.5)">
-<rect x="314.5" y="1708.5" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
+<rect x="314.5" y="1708.5" width="40" height="40" rx="5" fill="#5C8CCA" stroke="#2f5f9e"/>
+<text x="334.5" y="1728.5" font-size="8" fill="#ffffff" text-anchor="middle" font-weight="bold">CLR 4</text>
+<text x="334.5" y="1741.5" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">hold 1s</text>
 </g>
 <g transform="rotate(23.00 376.2 1743.5)">
 <rect x="356.2" y="1723.5" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
@@ -970,7 +978,7 @@
 <text x="690.0" y="1722.0" font-size="14" fill="#AFB9C7" text-anchor="middle" font-weight="bold">⏭</text>
 <text x="690.0" y="1735.0" font-size="7" fill="#AFB9C7" text-anchor="middle" font-weight="normal">next</text>
 </g>
-<text x="122" y="1814" font-size="10" fill="#60a917"><tspan font-weight="bold">Function 层:</tspan> BT CLR = 清除所有蓝牙配对；CLR 0/1/2 = 只清除对应 profile<tspan x="122" dy="13">Herdr 键簇 (⌃⌥ 由 Herdr 接住)：1–6 = Agent 1–6；A = 跳到需关注的 Agent；P/N = 上/下一个 Agent</tspan><tspan x="122" dy="13">O = 通知目标；L = 上一个 pane；Z = zoom；左旋钮 = 上/下一个 workspace</tspan></text>
+<text x="122" y="1814" font-size="10" fill="#60a917"><tspan font-weight="bold">Function 层:</tspan> BT CLR / CLR 0–4 = 长按 1s 清除全部或单个蓝牙配对；OUT = 切换 USB/蓝牙输出<tspan x="122" dy="13">Herdr 键簇 (⌃⌥ 由 Herdr 接住)：1–6 = Agent 1–6；A = 跳到需关注的 Agent；P/N = 上/下一个 Agent</tspan><tspan x="122" dy="13">O = 通知目标；L = 上一个 pane；Z = zoom；左旋钮 = 上/下一个 workspace</tspan></text>
 <polyline points="290.0,265.2 290.0,285.2 100.0,285.2 100.0,1160.0 315.0,1160.0" fill="none" stroke="#a20025" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arra20025)"/>
 <polyline points="334.5,268.5 334.5,288.5 80.0,288.5 80.0,420.0 315.0,420.0" fill="none" stroke="#1ba1e2" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arr1ba1e2)"/>
 <polyline points="505.6,268.4 505.6,288.4 750.0,288.4 750.0,790.0 525.0,790.0" fill="none" stroke="#d80073" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrd80073)"/>
