@@ -17,6 +17,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/reboot.h>
 
 #include <hal/nrf_power.h>
@@ -47,7 +48,7 @@
 #endif
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
-#include <zmk/split/transport/central.h>
+#include <zephyr/bluetooth/conn.h>
 #else
 #include <zmk/split/bluetooth/peripheral.h>
 #endif
@@ -154,6 +155,7 @@ static const struct device *const led_strip = DEVICE_DT_GET(LED_STRIP_NODE);
 static const struct gpio_dt_spec led_power = GPIO_DT_SPEC_GET(LED_POWER_NODE, control_gpios);
 
 static struct indicator_state state;
+static atomic_t indicator_ready = ATOMIC_INIT(0);
 K_MUTEX_DEFINE(state_mutex);
 K_MUTEX_DEFINE(render_mutex);
 static struct k_work_delayable indicator_work;
@@ -161,6 +163,18 @@ static struct k_work_delayable indicator_work;
 #if DT_HAS_CHOSEN(zmk_battery)
 static const struct device *const battery_dev = DEVICE_DT_GET(DT_CHOSEN(zmk_battery));
 static int64_t last_charge_sample = INT64_MIN / 2;
+#endif
+
+#if IS_ENABLED(CONFIG_ZMK_SLEEP) && !IS_ENABLED(CONFIG_USB_DEVICE_STACK)
+/* ZMK's activity.c only suppresses deep sleep via is_usb_power_present() when
+ * CONFIG_USB_DEVICE_STACK is enabled. On halves with CONFIG_ZMK_USB=n
+ * (cornix_right / cornix_ph_left), keep ZMK awake while VBUS charging and the
+ * full-charge notice haven't completed, then stop so a topped-up half can
+ * still enter System OFF. Calling zmk_listener_activity.callback(NULL) resets
+ * ZMK's idle timer locally without synthesizing key/sensor events. */
+#define CHARGE_KEEPALIVE_MS MAX(60000, CONFIG_ZMK_IDLE_SLEEP_TIMEOUT / 2)
+extern const struct zmk_listener zmk_listener_activity;
+static int64_t last_charge_keepalive = INT64_MIN / 2;
 #endif
 
 /* The encoder A/B pins use GPIO SENSE (sense-edge-mask in cornix.dtsi), and
@@ -205,9 +219,7 @@ static void encoder_pins_resume(void) {}
 static struct cornix_reconnect_policy reconnect_policy;
 static struct k_work_delayable reconnect_recovery_work;
 static int64_t last_key_activity = -RECONNECT_RECENT_ACTIVITY_MS;
-
-/* ZMK currently exposes split connection state through the active transport. */
-extern const struct zmk_split_transport_central *active_transport;
+static atomic_t peer_conn_count = ATOMIC_INIT(0);
 #endif
 
 static bool color_equal(struct color a, struct color b) {
@@ -312,6 +324,11 @@ static void set_charging_locked(bool charging, int64_t now) {
 
     state.charging = charging;
     state.charge_since = now;
+#if IS_ENABLED(CONFIG_ZMK_SLEEP) && !IS_ENABLED(CONFIG_USB_DEVICE_STACK)
+    if (charging) {
+        last_charge_keepalive = INT64_MIN / 2;
+    }
+#endif
     state.pending = true;
 }
 
@@ -374,13 +391,7 @@ static void set_sleeping_locked(bool sleeping) {
 
 static bool read_peer_connected(void) {
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
-    if (active_transport == NULL || active_transport->api == NULL ||
-        active_transport->api->get_status == NULL) {
-        return false;
-    }
-
-    struct zmk_split_transport_status status = active_transport->api->get_status();
-    return status.connections != ZMK_SPLIT_TRANSPORT_CONNECTIONS_STATUS_DISCONNECTED;
+    return atomic_get(&peer_conn_count) > 0;
 #else
     return zmk_split_bt_peripheral_is_connected();
 #endif
@@ -743,7 +754,25 @@ static void indicator_work_handler(struct k_work *work) {
     animating = is_animating_locked();
     pending = state.pending;
     sleeping = state.sleeping;
+#if IS_ENABLED(CONFIG_ZMK_SLEEP) && !IS_ENABLED(CONFIG_USB_DEVICE_STACK)
+    bool charge_keepalive_due = false;
+    if (!state.sleeping && state.charging &&
+        (!battery_at_least(BATTERY_FULL) || elapsed_less_than(now, state.charge_since, NOTICE_MS)) &&
+        now - last_charge_keepalive >= CHARGE_KEEPALIVE_MS) {
+        last_charge_keepalive = now;
+        charge_keepalive_due = true;
+    }
+#endif
     k_mutex_unlock(&state_mutex);
+
+#if IS_ENABLED(CONFIG_ZMK_SLEEP) && !IS_ENABLED(CONFIG_USB_DEVICE_STACK)
+    if (charge_keepalive_due) {
+        /* Invoke outside state_mutex (activity_state_changed calls back into
+         * indicator_listener). Transitions IDLE -> ACTIVE so ZMK's battery.c
+         * samples on the low-prio queue while our !ACTIVE guard avoids racing. */
+        zmk_listener_activity.callback(NULL);
+    }
+#endif
 
     render(inner, outer);
 
@@ -757,15 +786,30 @@ static void indicator_work_handler(struct k_work *work) {
 }
 
 static void indicator_kick(void) {
-    if (state.initialized) {
+    if (atomic_get(&indicator_ready) != 0) {
         k_work_reschedule_for_queue(zmk_workqueue_lowprio_work_q(), &indicator_work, K_NO_WAIT);
     }
 }
 
 static int indicator_listener(const zmk_event_t *eh) {
     int64_t now = k_uptime_get();
+
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    const struct zmk_position_state_changed *position = as_zmk_position_state_changed(eh);
+    if (position != NULL) {
+        if (position->state) {
+            k_mutex_lock(&state_mutex, K_FOREVER);
+            last_key_activity = now;
+            update_reconnect_recovery_locked(now);
+            k_mutex_unlock(&state_mutex);
+        }
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+#endif
+
     bool prefer_usb = false;
     bool entering_sleep = false;
+    bool need_kick = false;
 
     k_mutex_lock(&state_mutex, K_FOREVER);
 
@@ -790,15 +834,15 @@ static int indicator_listener(const zmk_event_t *eh) {
     }
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
-    const struct zmk_position_state_changed *position = as_zmk_position_state_changed(eh);
-    if (position != NULL && position->state) {
-        last_key_activity = now;
-    }
-
 #if IS_ENABLED(CONFIG_ZMK_USB)
     const struct zmk_usb_conn_state_changed *usb = as_zmk_usb_conn_state_changed(eh);
-    if (usb != NULL && zmk_usb_is_hid_ready()) {
-        prefer_usb = true;
+    if (usb != NULL) {
+        /* VBUS charging is sampled in indicator_work_handler, so USB
+         * plug/unplug must kick the worker immediately. */
+        need_kick = true;
+        if (zmk_usb_is_hid_ready()) {
+            prefer_usb = true;
+        }
     }
 #endif
 
@@ -813,12 +857,13 @@ static int indicator_listener(const zmk_event_t *eh) {
         set_caps_lock_locked((indicators->indicators & HID_INDICATOR_CAPS_LOCK) != 0);
     }
 #endif
-#endif
 
-#if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     update_reconnect_recovery_locked(now);
 #endif
 
+    if (state.pending) {
+        need_kick = true;
+    }
     k_mutex_unlock(&state_mutex);
     if (prefer_usb) {
         zmk_endpoint_set_preferred_transport(ZMK_TRANSPORT_USB);
@@ -826,8 +871,10 @@ static int indicator_listener(const zmk_event_t *eh) {
     if (entering_sleep) {
         force_led_power_off();
     }
-    indicator_kick();
-    return 0;
+    if (need_kick) {
+        indicator_kick();
+    }
+    return ZMK_EV_EVENT_BUBBLE;
 }
 
 ZMK_LISTENER(cornix_indicator, indicator_listener);
@@ -843,6 +890,52 @@ ZMK_SUBSCRIPTION(cornix_indicator, zmk_usb_conn_state_changed);
 #if IS_ENABLED(CONFIG_ZMK_HID_INDICATORS)
 ZMK_SUBSCRIPTION(cornix_indicator, zmk_hid_indicators_changed);
 #endif
+
+/* Track split-peripheral BLE links via Zephyr's public connection callbacks
+ * instead of ZMK's private active_transport pointer. On the central half,
+ * split links are always BT_CONN_ROLE_CENTRAL while host links are
+ * BT_CONN_ROLE_PERIPHERAL. Keep the BT RX callback lock-free and kick the
+ * indicator workqueue for immediate LED & reconnect-policy updates. */
+static void indicator_bt_connected(struct bt_conn *conn, uint8_t err) {
+    if (err != 0) {
+        return;
+    }
+
+    struct bt_conn_info info;
+    if (bt_conn_get_info(conn, &info) != 0) {
+        return;
+    }
+
+    if (info.role == BT_CONN_ROLE_CENTRAL) {
+        atomic_inc(&peer_conn_count);
+        indicator_kick();
+    }
+}
+
+static void indicator_bt_disconnected(struct bt_conn *conn, uint8_t reason) {
+    ARG_UNUSED(reason);
+
+    struct bt_conn_info info;
+    if (bt_conn_get_info(conn, &info) != 0) {
+        return;
+    }
+
+    if (info.role == BT_CONN_ROLE_CENTRAL) {
+        atomic_val_t prev;
+        do {
+            prev = atomic_get(&peer_conn_count);
+            if (prev <= 0) {
+                break;
+            }
+        } while (!atomic_cas(&peer_conn_count, prev, prev - 1));
+        indicator_kick();
+    }
+}
+
+BT_CONN_CB_DEFINE(cornix_indicator_bt_cb) = {
+    .connected = indicator_bt_connected,
+    .disconnected = indicator_bt_disconnected,
+};
 #endif
 
 static int cornix_indicator_pm_action(const struct device *dev, enum pm_device_action action) {
@@ -903,6 +996,7 @@ static int cornix_indicator_init(void) {
     k_work_init_delayable(&reconnect_recovery_work, reconnect_recovery_work_handler);
 #endif
     state.initialized = true;
+    atomic_set(&indicator_ready, 1);
     k_work_schedule_for_queue(zmk_workqueue_lowprio_work_q(), &indicator_work, K_MSEC(100));
     return 0;
 }
