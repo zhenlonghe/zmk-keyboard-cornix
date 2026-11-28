@@ -44,6 +44,13 @@ CONFIG_BT_CTLR_PHY_2M=n
 
 # never output usb
 CONFIG_ZMK_USB=n
+# ZMK's app/Kconfig defaults USB_DEVICE_STACK=y on any SoC with USBD, so the
+# peripheral still ran usb_enable() and enumerated a class-less device on the
+# host, and activity.c's is_usb_power_present() kept it awake forever while
+# plugged in — even fully charged. With the stack off, charging is detected
+# from POWER.USBREGSTATUS and the indicator's charge keepalive
+# (cornix_indicator.c) holds it awake only until the full-charge notice.
+CONFIG_USB_DEVICE_STACK=n
 
 CONFIG_INPUT=y
 
