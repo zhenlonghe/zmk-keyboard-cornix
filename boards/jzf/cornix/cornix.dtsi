@@ -40,7 +40,6 @@
             // each half (a half that doesn't blink didn't get the command).
             compatible = "zmk,behavior-cornix-soft-off";
             #binding-cells = <0>;
-            hold-time-ms = <1>;
             // Peripheral must power off while the BLE link is still alive;
             // waiting for the release event is unreliable (central sleeps
             // only 100ms before killing the radio).

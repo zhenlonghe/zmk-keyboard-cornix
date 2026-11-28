@@ -31,11 +31,19 @@ struct behavior_cornix_soft_off_config {
 };
 
 struct behavior_cornix_soft_off_data {
-    uint32_t press_start;
+    int64_t press_start;
 };
 
 #define IS_SPLIT_PERIPHERAL                                                                        \
     (IS_ENABLED(CONFIG_ZMK_SPLIT) && !IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL))
+
+static void trigger_soft_off(void) {
+    if (IS_ENABLED(CONFIG_ZMK_SPLIT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)) {
+        k_sleep(K_MSEC(100));
+    }
+    cornix_indicator_soft_off_flash();
+    zmk_pm_soft_off();
+}
 
 static int on_keymap_binding_pressed(struct zmk_behavior_binding *binding,
                                      struct zmk_behavior_binding_event event) {
@@ -64,20 +72,15 @@ static int on_keymap_binding_released(struct zmk_behavior_binding *binding,
 
     if (config->hold_time_ms == 0) {
         LOG_DBG("No hold time set, triggering soft off");
-        cornix_indicator_soft_off_flash();
-        zmk_pm_soft_off();
+        trigger_soft_off();
     } else {
-        uint32_t hold_time = k_uptime_get() - data->press_start;
+        int64_t hold_time = k_uptime_get() - data->press_start;
 
-        if (hold_time > config->hold_time_ms) {
-            if (IS_ENABLED(CONFIG_ZMK_SPLIT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)) {
-                k_sleep(K_MSEC(100));
-            }
-            cornix_indicator_soft_off_flash();
-            zmk_pm_soft_off();
+        if (hold_time >= (int64_t)config->hold_time_ms) {
+            trigger_soft_off();
         } else {
-            LOG_INF("Not triggering soft off: held for %d and hold time is %d", hold_time,
-                    config->hold_time_ms);
+            LOG_INF("Not triggering soft off: held for %lld and hold time is %u",
+                    (long long)hold_time, config->hold_time_ms);
         }
     }
 
