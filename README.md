@@ -154,6 +154,20 @@ Profile colours 0–4: sapphire, green, purple, red, pink. The default device (p
 
 Each half shows its own battery on its inner LED.
 
+### Reading both batteries on macOS
+
+macOS only shows the left half's battery. `tools/cornix-battery.swift` reads both over the Battery Service the left half already exposes (the right half's level is proxied by ZMK). It needs a no-dongle setup with the keyboard connected to the Mac.
+
+```bash
+swiftc -O tools/cornix-battery.swift -o /opt/homebrew/bin/cornix-battery
+cornix-battery            # left 55%  right 68%
+cornix-battery --json     # {"left":55,"right":68}
+```
+
+`--name` matches the device name (default `Cornix`). `--timeout` sets how many seconds to wait (default 5). The first run asks for Bluetooth access for your terminal.
+
+Based on [Mighty Mitts](https://github.com/codyd51/Mighty-Mitts) (MIT).
+
 ## Supported Hardware: Cornix Split Keyboard
 
 Cornix Split Tented Low‑Profile Ergo Keyboard (Jezail Funder)

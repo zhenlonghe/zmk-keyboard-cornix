@@ -151,6 +151,20 @@ Profile 0–4 颜色依次为：蓝宝石、绿、紫、红、粉。默认设备
 
 两半的内侧 LED 各自显示本半电池状态。
 
+### 在 macOS 上读取两半电量
+
+macOS 只显示左半电量。`tools/cornix-battery.swift` 通过左半暴露的 Battery Service 同时读取两半电量（右半电量由 ZMK 代理）。适用于无 dongle 布局，键盘需已连接这台 Mac。
+
+```bash
+swiftc -O tools/cornix-battery.swift -o /opt/homebrew/bin/cornix-battery
+cornix-battery            # left 55%  right 68%
+cornix-battery --json     # {"left":55,"right":68}
+```
+
+`--name` 按设备名匹配（默认 `Cornix`），`--timeout` 为等待秒数（默认 5）。首次运行会请求终端的蓝牙权限。
+
+参考了 [Mighty Mitts](https://github.com/codyd51/Mighty-Mitts)（MIT）。
+
 ## 支持的硬件：Cornix 分体式键盘
 
 Cornix 分体式帐篷式低轮廓人体工学键盘 (Jezail 资助者)

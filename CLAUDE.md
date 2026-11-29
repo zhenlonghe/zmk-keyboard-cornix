@@ -34,7 +34,11 @@ The reconnect policy is pure C logic, unit-tested on the host (same command as C
 cc -Wall -Wextra -Werror -I. -o /tmp/policy_test tests/reconnect_policy_test.c && /tmp/policy_test
 ```
 
-This is the only test that runs in CI. There are no ZMK snapshot tests checked in.
+This is the only test that runs in CI.
+
+### Battery reader (macOS host tool)
+
+`tools/cornix-battery.swift` — single-file CoreBluetooth CLI (`swiftc -O tools/cornix-battery.swift -o …`) that reads both halves' battery from the left half's BAS. Left/right are told apart by the CUD descriptor: central's own Battery Level has none, ZMK's `BATTERY_LEVEL_PROXY` characteristics carry `"Peripheral N"`. Not built or tested in CI. There are no ZMK snapshot tests checked in.
 
 ### CI
 
