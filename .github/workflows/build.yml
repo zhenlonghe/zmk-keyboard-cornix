@@ -1,6 +1,10 @@
 name: Build ZMK firmware
 on:
   workflow_dispatch:
+  # release_with_tag.yml calls this whole workflow, so a tagged release goes
+  # through the same host tests, pin check and keymap-draw check before it
+  # publishes anything.
+  workflow_call:
   push:
     # `branches` is required: with only `tags-ignore` GitHub never runs the
     # workflow for branch pushes at all. Tags are left undefined so tag
@@ -16,15 +20,16 @@ on:
       - "zephyr/module.yml"
       - "dts/**"
       - ".github/workflows/build.yml"
-      # pin-check compares this file's ZMK revision too.
-      - ".github/workflows/release_with_tag.yml"
 
 jobs:
-  policy-test:
+  # Pure-C logic compiled and run on the host: the reconnect policy and the
+  # battery SoC curve.
+  host-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: cc -Wall -Wextra -Werror -I. -o /tmp/policy_test tests/reconnect_policy_test.c && /tmp/policy_test
+      - run: cc -Wall -Wextra -Werror -I. -o /tmp/battery_curve_test tests/battery_curve_test.c && /tmp/battery_curve_test
 
   # draw/cornix_keymap.{svg,drawio.xml} are generated from the keymap and
   # embedded in the READMEs, and the generator also rewrites the box-drawn
@@ -37,9 +42,10 @@ jobs:
       - run: python3 draw/gen_keymap.py
       - run: git diff --exit-code -- draw/ config/cornix.keymap || { echo "::error::draw/ or the keymap's key tables are stale — run python3 draw/gen_keymap.py and commit"; exit 1; }
 
-  # The ZMK revision is hardcoded in three places (config/west.yml plus the
-  # `uses:` lines in build.yml and release_with_tag.yml, which GitHub does not
-  # allow to be dynamic). Fail fast if a bump missed one of them.
+  # The ZMK revision is hardcoded twice: config/west.yml and the `uses:` line
+  # of the build job below (GitHub does not allow it to be dynamic).
+  # release_with_tag.yml reuses this workflow, so it has no pin of its own.
+  # Fail fast if a bump missed one of them.
   pin-check:
     runs-on: ubuntu-latest
     steps:
@@ -48,16 +54,14 @@ jobs:
         run: |
           west_rev=$(awk '$1 == "-" && $2 == "name:" && $3 == "zmk" {found=1} found && $1 == "revision:" {print $2; exit}' config/west.yml)
           echo "config/west.yml pins zmk @ $west_rev"
-          status=0
-          for wf in .github/workflows/build.yml .github/workflows/release_with_tag.yml; do
-            wf_rev=$(grep -oE 'build-user-config\.yml@[0-9a-f]+' "$wf" | cut -d@ -f2)
-            if [ "$wf_rev" != "$west_rev" ]; then
-              echo "::error file=$wf::pins ZMK @ ${wf_rev:-<none>} but config/west.yml pins @ $west_rev"
-              status=1
-            fi
-          done
-          exit $status
+          wf=.github/workflows/build.yml
+          wf_rev=$(grep -oE 'build-user-config\.yml@[0-9a-f]+' "$wf" | cut -d@ -f2)
+          if [ "$wf_rev" != "$west_rev" ]; then
+            echo "::error file=$wf::pins ZMK @ ${wf_rev:-<none>} but config/west.yml pins @ $west_rev"
+            exit 1
+          fi
 
   build:
+    needs: [host-tests, keymap-draw, pin-check]
     # Pinned to the same ZMK revision as config/west.yml (verified by pin-check).
-    uses: zmkfirmware/zmk/.github/workflows/build-user-config.yml@904c9aec8822d79149d42c8a9a77e8828eb08f5a
+    uses: zmkfirmware/zmk/.github/workflows/build-user-config.yml@08a86e6690e06399334f8f52eca558ff12a09fbd

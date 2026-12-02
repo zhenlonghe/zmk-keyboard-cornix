@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Cornix battery SoC monitor: ZMK's zmk,battery-voltage-divider with a
+  piecewise LiPo discharge curve instead of ZMK's linear 3.45-4.2 V mapping.
+  Driver: boards/jzf/cornix/battery_cornix.c.
+
+compatible: "zmk,cornix-battery-voltage-divider"
+
+include: voltage-divider.yaml

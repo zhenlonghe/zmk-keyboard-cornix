@@ -12,7 +12,8 @@
     /* &adc 3 (AIN3) is wired to P0.05 through the battery voltage divider, so
      * P0.05 must remain an analog input and never be driven as a GPIO output. */
     vbatt: vbatt {
-        compatible = "zmk,battery-voltage-divider";
+        /* ZMK's divider driver with a LiPo discharge curve: battery_cornix.c */
+        compatible = "zmk,cornix-battery-voltage-divider";
         io-channels = <&adc 3>;
         output-ohms = <2000000>;
         full-ohms = <(2000000 + 806000)>;
@@ -35,28 +36,6 @@
     status = "okay";
 };
 
-&i2c0 {
-    compatible = "nordic,nrf-twi";
-    pinctrl-0 = <&i2c0_default>;
-    pinctrl-1 = <&i2c0_sleep>;
-    pinctrl-names = "default", "sleep";
-};
-
-&spi1 {
-    compatible = "nordic,nrf-spim";
-    pinctrl-0 = <&spi1_default>;
-    pinctrl-1 = <&spi1_sleep>;
-    pinctrl-names = "default", "sleep";
-};
-
-&uart0 {
-    compatible = "nordic,nrf-uarte";
-    current-speed = <115200>;
-    pinctrl-0 = <&uart0_default>;
-    pinctrl-1 = <&uart0_sleep>;
-    pinctrl-names = "default", "sleep";
-};
-
 zephyr_udc0: &usbd {
     status = "okay";
 };
@@ -71,7 +50,19 @@ zephyr_udc0: &usbd {
         };
 
         code_partition: partition@1000 {
-            reg = <DT_SIZE_K(4) DT_SIZE_K(844)>;
+            reg = <DT_SIZE_K(4) DT_SIZE_K(840)>;
+        };
+
+        /*
+         * Crash log (cornix_recovery.c): one 4K page carved from the end of
+         * the code partition (firmware is ~250K), so storage_partition — and
+         * with it every NVS setting and BLE bond — stays where it was. UF2
+         * flashing only rewrites pages the image contains, so the log
+         * survives firmware updates.
+         */
+        crash_log_partition: partition@d3000 {
+            label = "crash-log";
+            reg = <DT_SIZE_K(844) DT_SIZE_K(4)>;
         };
 
         /*

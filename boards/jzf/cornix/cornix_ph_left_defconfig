@@ -1,33 +1,6 @@
-# e73 config
-
-CONFIG_ADC_NRFX_SAADC=y
-
-# Enable MPU
-CONFIG_ARM_MPU=y
-
-CONFIG_PINCTRL=y
-
-# enable GPIO
-CONFIG_GPIO=y
-
-CONFIG_USE_DT_CODE_PARTITION=y
-CONFIG_BUILD_OUTPUT_UF2=y
-
-CONFIG_MPU_ALLOW_FLASH_WRITE=y
-CONFIG_NVS=y
-CONFIG_SETTINGS_NVS=y
-CONFIG_FLASH=y
-CONFIG_FLASH_PAGE_LAYOUT=y
-CONFIG_FLASH_MAP=y
-CONFIG_CLOCK_CONTROL_NRF=y
-CONFIG_CLOCK_CONTROL_NRF_K32SRC_RC=y
-# Calibrate the RC LFCLK every 1 s without temperature-based skips; see
-# cornix_left_defconfig for the drift rationale. Costs ~5-10 uA.
-CONFIG_CLOCK_CONTROL_NRF_K32SRC_RC_CALIBRATION=y
-CONFIG_CLOCK_CONTROL_NRF_CALIBRATION_PERIOD=1000
-CONFIG_CLOCK_CONTROL_NRF_CALIBRATION_MAX_SKIP=0
-
-# e73 config end
+# Module-level settings shared by all three Cornix targets (E73 SoC drivers,
+# flash/NVS, RC LFCLK calibration, +8 dBm TX, encoder trigger) are defaulted
+# in Kconfig.defconfig. This file only carries the dongle-peripheral tuning.
 
 CONFIG_ZMK_SPLIT=y
 
@@ -36,8 +9,7 @@ CONFIG_ZMK_USB=n
 # Keep the USB stack out too; see cornix_right_defconfig.
 CONFIG_USB_DEVICE_STACK=n
 
-# Match the central's +8 dBm; see cornix_right_defconfig for the rationale.
-CONFIG_BT_CTLR_TX_PWR_PLUS_8=y
+# 1M PHY for range; see cornix_right_defconfig.
 CONFIG_BT_CTLR_PHY_2M=n
 
 # Enter deep sleep after 20 minutes of inactivity; the USB-powered dongle
@@ -50,8 +22,5 @@ CONFIG_ZMK_STUDIO=n
 
 # RGB
 CONFIG_SPI=n
-
-CONFIG_EC11=y
-CONFIG_EC11_TRIGGER_GLOBAL_THREAD=y
 
 # vim: set ft=kconfig:

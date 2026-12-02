@@ -159,9 +159,26 @@ macOS 只显示左半电量。`tools/cornix-battery.swift` 通过左半暴露的
 swiftc -O tools/cornix-battery.swift -o /opt/homebrew/bin/cornix-battery
 cornix-battery            # left 55%  right 68%
 cornix-battery --json     # {"left":55,"right":68}
+cornix-battery --fw       # left 55%  right 68%  fw v3.0.1-2-gabc1234（左半固件的构建版本）
+cornix-battery --crashes  # 左半崩溃日志（见下）
 ```
 
 `--name` 按设备名匹配（默认 `Cornix`），`--timeout` 为等待秒数（默认 5）。首次运行会请求终端的蓝牙权限。
+
+**崩溃日志。** 每次恢复重启（fatal 错误、看门狗、CPU lockup）都会在该半的专用 flash 页追加一条记录，刷新固件不会清掉，最多保留 128 条（写满后在下一次崩溃时清空重写）。`--crashes` 读取左半日志中最近的 15 条（右半也会记录，但 Mac 连不到右半）：
+
+```
+左半崩溃日志：共 2 条
+#1  fatal  KERNEL_OOPS  pc=0x0001a2b4 lr=0x0001a1f9 thread=0x20003c58  fw=87bfb241  连续第 1 次
+#2  watchdog  reset_cause=0x00000010  fw=87bfb241  连续第 1 次
+```
+
+`fw` 是该固件的 commit。要把 `pc`/`lr` 换算成源码行，在本地编译那个 commit 后执行：
+
+```bash
+docker run --rm -v "$PWD/.build/zmk-docker:/work" zmkfirmware/zmk-build-arm:stable bash -c \
+  '/opt/zephyr-sdk-*/arm-zephyr-eabi/bin/arm-zephyr-eabi-addr2line -fpe /work/zmk/app/build/cornix-left/zephyr/zmk.elf 0x0001a2b4'
+```
 
 参考了 [Mighty Mitts](https://github.com/codyd51/Mighty-Mitts)（MIT）。
 

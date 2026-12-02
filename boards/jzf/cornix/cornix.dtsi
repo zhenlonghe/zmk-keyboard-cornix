@@ -8,7 +8,6 @@
 // dongle should not use this file
 #include <nordic/nrf52840_qiaa.dtsi>
 #include <dt-bindings/led/led.h>
-#include "cornix-pinctrl.dtsi"
 #include "cornix-layouts.dtsi"
 #include "cornix_sensors.dtsi"
 #include "nrf_e73.dtsi"

@@ -2,32 +2,23 @@ manifest:
   remotes:
     - name: zmkfirmware
       url-base: https://github.com/zmkfirmware
-    - name: hitsmaxft
-      url-base: https://github.com/hitsmaxft
     - name: englmaxi
       url-base: https://github.com/englmaxi
-    - name: janpfischer
-      url-base: https://github.com/janpfischer
   projects:
-    # Revisions pinned to each repo's main on 2026-07-11; the indicator shield
-    # links against ZMK-internal symbols, so bump these deliberately and rebuild.
+    # ZMK pinned to main on 2026-12-02 (zmk-dongle-display: 2026-07-11, still
+    # its latest). The indicator shield links against ZMK-internal symbols
+    # (zmk_listener_activity, zmk_workqueue_lowprio_work_q,
+    # zmk_split_bt_peripheral_is_connected, activity.c's USB-power check), so
+    # bump deliberately: check those in the upstream diff, then rebuild.
     - name: zmk
       remote: zmkfirmware
-      revision: 904c9aec8822d79149d42c8a9a77e8828eb08f5a
+      revision: 08a86e6690e06399334f8f52eca558ff12a09fbd
       clone-depth: 1
       import:
         file: app/west.yml
-    #- name: zmk-rgbled-widget
-    #  remote: hitsmaxft
-    #  revision: main
-    #  clone-depth: 1
     - name: zmk-dongle-display
       remote: englmaxi
       revision: 2bb333f87136d33e94a49d86236ed9ec254a8060
       clone-depth: 1
-    #- name: zmk-dongle-screen
-    #  remote: janpfischer
-    #  revision: main
-    #  clone-depth: 1
   self:
     path: config

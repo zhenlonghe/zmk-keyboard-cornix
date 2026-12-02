@@ -162,9 +162,26 @@ macOS only shows the left half's battery. `tools/cornix-battery.swift` reads bot
 swiftc -O tools/cornix-battery.swift -o /opt/homebrew/bin/cornix-battery
 cornix-battery            # left 55%  right 68%
 cornix-battery --json     # {"left":55,"right":68}
+cornix-battery --fw       # left 55%  right 68%  fw v3.0.1-2-gabc1234 (left half's build)
+cornix-battery --crashes  # left half's crash log (see below)
 ```
 
 `--name` matches the device name (default `Cornix`). `--timeout` sets how many seconds to wait (default 5). The first run asks for Bluetooth access for your terminal.
+
+**Crash log.** Every recovery reboot (fatal error, watchdog, CPU lockup) appends a record to a dedicated flash page on that half; it survives firmware updates and keeps up to 128 entries (a full page wraps on the next crash). `--crashes` reads the newest 15 entries of the left half's log (the right half records too, but the Mac can't reach it):
+
+```
+左半崩溃日志：共 2 条
+#1  fatal  KERNEL_OOPS  pc=0x0001a2b4 lr=0x0001a1f9 thread=0x20003c58  fw=87bfb241  连续第 1 次
+#2  watchdog  reset_cause=0x00000010  fw=87bfb241  连续第 1 次
+```
+
+`fw` is the build's commit. To turn `pc`/`lr` into a source line, build that commit locally and run:
+
+```bash
+docker run --rm -v "$PWD/.build/zmk-docker:/work" zmkfirmware/zmk-build-arm:stable bash -c \
+  '/opt/zephyr-sdk-*/arm-zephyr-eabi/bin/arm-zephyr-eabi-addr2line -fpe /work/zmk/app/build/cornix-left/zephyr/zmk.elf 0x0001a2b4'
+```
 
 Based on [Mighty Mitts](https://github.com/codyd51/Mighty-Mitts) (MIT).
 

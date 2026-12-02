@@ -10,9 +10,10 @@ permissions:
   contents: write
 
 jobs:
+  # Reuse the branch CI as-is: host tests, pin check and keymap-draw check
+  # gate the firmware build, so a tag can't publish what CI would reject.
   build:
-    # Pinned to the same ZMK revision as config/west.yml.
-    uses: zmkfirmware/zmk/.github/workflows/build-user-config.yml@904c9aec8822d79149d42c8a9a77e8828eb08f5a
+    uses: ./.github/workflows/build.yml
   release:
     needs: build
     runs-on: ubuntu-latest

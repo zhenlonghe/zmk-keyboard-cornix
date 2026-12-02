@@ -1,41 +1,12 @@
 # SPDX-License-Identifier: MIT
 
-CONFIG_ADC_NRFX_SAADC=y
-
-# Enable MPU
-CONFIG_ARM_MPU=y
-
-# Use pinctrl
-CONFIG_PINCTRL=y
-
-# enable GPIO
-CONFIG_GPIO=y
-
-CONFIG_USE_DT_CODE_PARTITION=y
-CONFIG_BUILD_OUTPUT_UF2=y
-
-CONFIG_MPU_ALLOW_FLASH_WRITE=y
-CONFIG_NVS=y
-CONFIG_SETTINGS_NVS=y
-CONFIG_FLASH=y
-CONFIG_FLASH_PAGE_LAYOUT=y
-CONFIG_FLASH_MAP=y
-CONFIG_CLOCK_CONTROL_NRF=y
-CONFIG_CLOCK_CONTROL_NRF_K32SRC_RC=y
-# Calibrate the RC LFCLK every 1 s without temperature-based skips; see
-# cornix_left_defconfig for the drift rationale. Costs ~5-10 uA.
-CONFIG_CLOCK_CONTROL_NRF_K32SRC_RC_CALIBRATION=y
-CONFIG_CLOCK_CONTROL_NRF_CALIBRATION_PERIOD=1000
-CONFIG_CLOCK_CONTROL_NRF_CALIBRATION_MAX_SKIP=0
+# Module-level settings shared by all three Cornix targets (E73 SoC drivers,
+# flash/NVS, RC LFCLK calibration, +8 dBm TX, encoder trigger) are defaulted
+# in Kconfig.defconfig. This file only carries the peripheral role's tuning.
 
 CONFIG_ZMK_SPLIT=y
 
 CONFIG_ZMK_BLE=y
-
-# Match the central's +8 dBm. The split link is bidirectional: at 0 dBm the
-# peripheral->central direction was 8 dB weaker than the reverse, so it was the
-# first to break down once the halves were spaced further apart.
-CONFIG_BT_CTLR_TX_PWR_PLUS_8=y
 
 # Force the split link onto 1M PHY. 2M buys nothing for a few bytes of key
 # position data and costs ~4 dB of receiver sensitivity. The central now
@@ -58,8 +29,5 @@ CONFIG_INPUT=y
 # split link drops and a longer timeout only buys idle advertising.
 CONFIG_ZMK_SLEEP=y
 CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=1200000
-
-CONFIG_EC11=y
-CONFIG_EC11_TRIGGER_GLOBAL_THREAD=y
 
 # vim: set ft=kconfig:

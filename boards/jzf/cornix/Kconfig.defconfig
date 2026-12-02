@@ -61,6 +61,97 @@ config RETENTION
 config RETENTION_BOOT_MODE
     default y
 
+## E73 module (nRF52840, no SoftDevice, Adafruit UF2 bootloader)
+
+# battery_cornix.c reads vbatt through the SAADC. (ZMK's own divider driver
+# selected ADC; the Cornix copy has no Kconfig symbol of its own.)
+config ADC
+	default y
+
+config ADC_NRFX_SAADC
+	default y
+
+config ARM_MPU
+	default y
+
+config PINCTRL
+	default y
+
+config GPIO
+	default y
+
+config USE_DT_CODE_PARTITION
+	default y
+
+config BUILD_OUTPUT_UF2
+	default y
+
+config MPU_ALLOW_FLASH_WRITE
+	default y
+
+config FLASH
+	default y
+
+config FLASH_PAGE_LAYOUT
+	default y
+
+config FLASH_MAP
+	default y
+
+config NVS
+	default y
+
+choice SETTINGS_BACKEND
+	default SETTINGS_NVS
+endchoice
+
+config CLOCK_CONTROL_NRF
+	default y
+
+# The E73 has no 32.768 kHz crystal: LFCLK must come from the RC oscillator,
+# never XTAL.
+choice CLOCK_CONTROL_NRF_SOURCE
+	default CLOCK_CONTROL_NRF_K32SRC_RC
+endchoice
+
+# The RC LFCLK drifts with die temperature. Stock calibration runs every 4 s
+# and may skip once if the temperature looks stable (~8 s worst case between
+# calibrations). Calibrate every 1 s unconditionally to shrink the drift
+# window that causes missed connection-event anchors; costs ~5-10 uA.
+config CLOCK_CONTROL_NRF_K32SRC_RC_CALIBRATION
+	default y
+
+config CLOCK_CONTROL_NRF_CALIBRATION_PERIOD
+	default 1000
+
+config CLOCK_CONTROL_NRF_CALIBRATION_MAX_SKIP
+	default 0
+
+# +8 dBm on every link. The split link is bidirectional: with the peripheral
+# at 0 dBm, the peripheral->central direction was 8 dB weaker than the
+# reverse and was the first to break down once the halves were spaced
+# further apart. (The matching 1M-PHY setting, CONFIG_BT_CTLR_PHY_2M=n, stays
+# in each _defconfig: ZMK defines that symbol before this file is read, so a
+# default here would lose to ZMK's.)
+choice BT_CTLR_TX_PWR
+	default BT_CTLR_TX_PWR_PLUS_8
+endchoice
+
+config EC11
+	default y
+
+choice EC11_TRIGGER_MODE
+	default EC11_TRIGGER_GLOBAL_THREAD
+endchoice
+
+# Firmware revision (git describe) in the BLE Device Information Service;
+# CORNIX_FW_REV is exported by pre_dt_board.cmake.
+config BT_DIS_FW_REV
+	default y
+
+config BT_DIS_FW_REV_STR
+	default "$(CORNIX_FW_REV)"
+
 ## disable rgb by default
 config ZMK_RGB_UNDERGLOW
 	default n

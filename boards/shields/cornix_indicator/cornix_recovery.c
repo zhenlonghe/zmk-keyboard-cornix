@@ -5,6 +5,8 @@
  * still running. These two layers cover the halves wedging outright:
  *  - a fatal-error handler that cold-reboots instead of halting forever, and
  *  - a hardware watchdog fed from the indicator work loop.
+ * Each recovery reset also leaves a record in a flash crash log, so a reboot
+ * nobody saw can be diagnosed afterwards (cornix-battery --crashes).
  *
  * SPDX-License-Identifier: MIT
  */
@@ -18,9 +20,13 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
 #include <zephyr/retention/bootmode.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/reboot.h>
 
+#include <hal/nrf_nvmc.h>
 #include <hal/nrf_power.h>
+
+#include <string.h>
 
 #include "cornix_recovery.h"
 
@@ -73,14 +79,147 @@ static void crash_count_clear_work_handler(struct k_work *work) {
 
 K_WORK_DELAYABLE_DEFINE(crash_count_clear_work, crash_count_clear_work_handler);
 
+/* ---- Crash log -------------------------------------------------------------
+ *
+ * Append-only array of struct cornix_crash_record in one erased flash page.
+ * Written with raw NVMC register access, never the flash driver: the fatal
+ * handler can't take locks, and EARLY init runs before the driver (and the
+ * radio it synchronises with) is up. The raw writes stall the CPU for ~41 us
+ * per word, which only matters with the radio running — i.e. in the fatal
+ * handler, which is about to reboot anyway.
+ */
+#ifndef CORNIX_GIT_HASH
+#define CORNIX_GIT_HASH 0
+#endif
+
+#define CRASH_LOG_NODE DT_NODELABEL(crash_log_partition)
+#define CRASH_LOG_ADDR (DT_REG_ADDR(DT_NODELABEL(flash0)) + DT_REG_ADDR(CRASH_LOG_NODE))
+#define CRASH_LOG_SIZE DT_REG_SIZE(CRASH_LOG_NODE)
+#define CRASH_LOG_WORDS (sizeof(struct cornix_crash_record) / sizeof(uint32_t))
+#define CRASH_LOG_SLOTS (CRASH_LOG_SIZE / sizeof(struct cornix_crash_record))
+
+BUILD_ASSERT(CRASH_LOG_SIZE == 4096, "crash log must be exactly one nRF52840 flash page");
+BUILD_ASSERT(sizeof(struct cornix_crash_record) == 32, "crash record layout changed");
+
+static const volatile uint32_t *crash_log_slot(size_t i) {
+    return (const volatile uint32_t *)(CRASH_LOG_ADDR + i * sizeof(struct cornix_crash_record));
+}
+
+static bool crash_log_slot_free(size_t i) {
+    const volatile uint32_t *w = crash_log_slot(i);
+
+    for (size_t j = 0; j < CRASH_LOG_WORDS; j++) {
+        if (w[j] != 0xFFFFFFFFU) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool crash_log_slot_valid(size_t i) {
+    return (crash_log_slot(i)[0] & CORNIX_CRASH_MAGIC_MASK) == CORNIX_CRASH_MAGIC;
+}
+
+static void nvmc_wait_ready(void) {
+    while (!nrf_nvmc_ready_check(NRF_NVMC)) {
+    }
+}
+
+/* ~85 ms CPU stall. Caller restores NVMC.CONFIG. */
+static void crash_log_erase_raw(void) {
+    nvmc_wait_ready();
+    nrf_nvmc_mode_set(NRF_NVMC, NRF_NVMC_MODE_ERASE);
+    nrf_nvmc_page_erase_start(NRF_NVMC, CRASH_LOG_ADDR);
+    nvmc_wait_ready();
+}
+
+/* Lock-free; safe in the fatal handler. Restores NVMC.CONFIG in case the
+ * fault interrupted the flash driver between its mode switches.
+ *
+ * A full page is wrapped here, at write time, not at the next boot: erasing
+ * at boot would wipe the record of the very crash that caused that boot. Only
+ * called from EARLY init (radio not up yet) and the fatal handler (about to
+ * reboot), so the erase's CPU stall is harmless. */
+static void crash_log_append(const struct cornix_crash_record *rec) {
+    size_t slot = 0;
+    uint32_t saved_config = NRF_NVMC->CONFIG;
+
+    while (slot < CRASH_LOG_SLOTS && !crash_log_slot_free(slot)) {
+        slot++;
+    }
+    if (slot == CRASH_LOG_SLOTS) {
+        crash_log_erase_raw();
+        slot = 0;
+    }
+
+    const uint32_t *words = (const uint32_t *)rec;
+    uint32_t addr = (uint32_t)crash_log_slot(slot);
+
+    nvmc_wait_ready();
+    nrf_nvmc_mode_set(NRF_NVMC, NRF_NVMC_MODE_WRITE);
+    /* Magic word last: a reset mid-write leaves a slot that is neither free
+     * nor valid, which crash_log_prepare() treats as corruption. */
+    for (size_t j = CRASH_LOG_WORDS; j-- > 0;) {
+        nrf_nvmc_word_write(addr + j * sizeof(uint32_t), words[j]);
+        nvmc_wait_ready();
+    }
+    NRF_NVMC->CONFIG = saved_config;
+}
+
+/* EARLY init: wipe the page only if it holds anything but records and erased
+ * slots (leftovers from older firmware, or a torn write). A full page is left
+ * alone — crash_log_append() wraps it when the next record arrives. */
+static void crash_log_prepare(void) {
+    for (size_t i = 0; i < CRASH_LOG_SLOTS; i++) {
+        if (!crash_log_slot_free(i) && !crash_log_slot_valid(i)) {
+            uint32_t saved_config = NRF_NVMC->CONFIG;
+
+            crash_log_erase_raw();
+            NRF_NVMC->CONFIG = saved_config;
+            return;
+        }
+    }
+}
+
+size_t cornix_crash_log_read(uint8_t *out, size_t cap) {
+    const size_t rec_size = sizeof(struct cornix_crash_record);
+    size_t total = 0;
+
+    if (cap < 4) {
+        return 0;
+    }
+    while (total < CRASH_LOG_SLOTS && crash_log_slot_valid(total)) {
+        total++;
+    }
+
+    size_t fit = MIN(total, (cap - 4) / rec_size);
+    size_t first = total - fit;
+
+    out[0] = CORNIX_CRASH_LOG_VERSION;
+    out[1] = (uint8_t)rec_size;
+    sys_put_le16((uint16_t)total, &out[2]);
+    memcpy(&out[4], (const void *)(uintptr_t)(CRASH_LOG_ADDR + first * rec_size), fit * rec_size);
+    return 4 + fit * rec_size;
+}
+
 /* The BLE stack asserts via k_oops() (CONFIG_BT_ASSERT default), and Zephyr's
  * default handler halts with interrupts locked until a manual power cycle.
  * Reboot instead so a crashed half rejoins the split within seconds.
  */
 void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf) {
-    ARG_UNUSED(esf);
 
     uint8_t crash_count = crash_count_increment();
+
+    struct cornix_crash_record rec = {
+        .magic_kind = CORNIX_CRASH_MAGIC | CORNIX_CRASH_FATAL,
+        .fw_hash = CORNIX_GIT_HASH,
+        .reason = reason,
+        .pc = esf != NULL ? esf->basic.pc : 0,
+        .lr = esf != NULL ? esf->basic.lr : 0,
+        .thread = (uint32_t)(uintptr_t)k_current_get(),
+        .crash_count = crash_count,
+    };
+    crash_log_append(&rec);
 
     LOG_PANIC();
     LOG_ERR("Fatal error %u; recovery reboot %u/%u", reason, crash_count, CRASH_COUNT_LIMIT);
@@ -106,12 +245,24 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf) 
 static int cornix_crash_count_early_init(void) {
     uint32_t reset_cause = 0;
 
+    crash_log_prepare();
+
     if (hwinfo_get_reset_cause(&reset_cause) == 0) {
         /* RESETREAS is cumulative on nRF52, so clear it after sampling. */
         hwinfo_clear_reset_cause();
 
         if ((reset_cause & (RESET_WATCHDOG | RESET_CPU_LOCKUP)) != 0) {
             uint8_t crash_count = crash_count_increment();
+            struct cornix_crash_record rec = {
+                .magic_kind = CORNIX_CRASH_MAGIC | ((reset_cause & RESET_WATCHDOG) != 0
+                                                        ? CORNIX_CRASH_WATCHDOG
+                                                        : CORNIX_CRASH_LOCKUP),
+                .fw_hash = CORNIX_GIT_HASH,
+                .reset_cause = reset_cause,
+                .crash_count = crash_count,
+            };
+
+            crash_log_append(&rec);
 
             if (crash_count > CRASH_COUNT_LIMIT) {
                 nrf_power_system_off(NRF_POWER);

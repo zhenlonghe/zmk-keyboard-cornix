@@ -28,30 +28,31 @@ Parses `config/cornix.keymap` + `cornix-layouts.dtsi` and rewrites `draw/cornix_
 
 ### Tests
 
-The reconnect policy is pure C logic, unit-tested on the host (same command as CI):
+The reconnect policy and the battery SoC curve are pure C logic, unit-tested on the host (same commands as CI's `host-tests` job):
 
 ```bash
 cc -Wall -Wextra -Werror -I. -o /tmp/policy_test tests/reconnect_policy_test.c && /tmp/policy_test
+cc -Wall -Wextra -Werror -I. -o /tmp/battery_curve_test tests/battery_curve_test.c && /tmp/battery_curve_test
 ```
 
-This is the only test that runs in CI.
+These are the only tests that run in CI.
 
 ### Battery reader (macOS host tool)
 
-`tools/cornix-battery.swift` — single-file CoreBluetooth CLI (`swiftc -O tools/cornix-battery.swift -o …`) that reads both halves' battery from the left half's BAS. Left/right are told apart by the CUD descriptor: central's own Battery Level has none, ZMK's `BATTERY_LEVEL_PROXY` characteristics carry `"Peripheral N"`. Not built or tested in CI. There are no ZMK snapshot tests checked in.
+`tools/cornix-battery.swift` — single-file CoreBluetooth CLI (`swiftc -O tools/cornix-battery.swift -o …`) that reads both halves' battery from the left half's BAS. Left/right are told apart by the CUD descriptor: central's own Battery Level has none, ZMK's `BATTERY_LEVEL_PROXY` characteristics carry `"Peripheral N"`. `--fw` also reads the DIS Firmware Revision, which `boards/jzf/cornix/pre_dt_board.cmake` fills with `git describe` at configure time (via the `CORNIX_FW_REV` env var → `Kconfig.defconfig`; it deletes a stale `.config` when the revision changes). Not built or tested in CI. There are no ZMK snapshot tests checked in.
 
 ### CI
 
-- `.github/workflows/build.yml` — runs the policy test, then builds the `build.yaml` matrix via ZMK's reusable `build-user-config.yml`. Also regenerates the keymap diagram and fails if `draw/` is stale. Triggered on pushes touching `boards/`, `config/`, `draw/`, `dts/`, `tests/`, `build.yaml`, `zephyr/module.yml` or either workflow file.
-- `.github/workflows/release_with_tag.yml` — on `v*.*` tags, builds the same matrix and publishes a zip. A tag containing any letter (e.g. `v1.2-beta`) is marked prerelease.
+- `.github/workflows/build.yml` — runs the host tests, the pin check and the keymap-draw check (fails if `draw/` is stale), then — only if all three pass — builds the `build.yaml` matrix via ZMK's reusable `build-user-config.yml`. Triggered on pushes touching `boards/`, `config/`, `draw/`, `dts/`, `tests/`, `build.yaml`, `zephyr/module.yml` or `build.yml`.
+- `.github/workflows/release_with_tag.yml` — on `v*.*` tags, calls `build.yml` (`workflow_call`, so the host-test / pin / keymap checks gate the release too) and publishes a zip. A tag containing any letter (e.g. `v1.2-beta`) is marked prerelease.
 
-**The ZMK revision is hardcoded in three places** — `config/west.yml`, `build.yml`, and `release_with_tag.yml`. Bump all three together; the `pin-check` job in `build.yml` fails CI if they drift.
+**The ZMK revision is hardcoded in two places** — `config/west.yml` and the `build` job's `uses:` line in `build.yml`. Bump both together; the `pin-check` job fails CI if they drift.
 
 ## Architecture
 
 ### Boards (`boards/jzf/cornix/`)
 
-Three targets, all nRF52840 on the E73 module, sharing `cornix.dtsi` → (`cornix-pinctrl.dtsi`, `cornix-layouts.dtsi`, `cornix_sensors.dtsi`, `nrf_e73.dtsi`):
+Three targets, all nRF52840 on the E73 module, sharing `cornix.dtsi` → (`cornix-layouts.dtsi`, `cornix_sensors.dtsi`, `nrf_e73.dtsi`):
 
 - **`cornix_left`** — left half as BLE/USB central (no-dongle setup).
 - **`cornix_ph_left`** — left half as peripheral, for dongle setups.
@@ -61,10 +62,10 @@ Three targets, all nRF52840 on the E73 module, sharing `cornix.dtsi` → (`corni
 
 Hardware facts that constrain edits:
 
-- **No-SoftDevice flash layout.** Partitions in `nrf_e73.dtsi`: 4K stub, 844K code at `0x1000`, 128K storage, 48K boot. The board targets bake this in; the dongle/`nice_nano` targets in `build.yaml` get it via the `nrf52840-nosd` snippet. `.uf2` files flash directly.
+- **No-SoftDevice flash layout.** Partitions in `nrf_e73.dtsi`: 4K stub, 840K code at `0x1000`, 4K crash log at `0xD3000`, 128K storage at `0xD4000` (unchanged since the original layout — keep it there), 48K boot. The board targets bake this in; the dongle/`nice_nano` targets in `build.yaml` get it via the `nrf52840-nosd` snippet. `.uf2` files flash directly.
 - **RC-only LFCLK** — the E73 module has no 32.768 kHz crystal. Keep `CONFIG_CLOCK_CONTROL_NRF_K32SRC_RC` + `_RC_CALIBRATION`; never switch to XTAL.
 - **Matrix**: `zmk,kscan-gpio-matrix`, col2row, 4 rows × 7 cols per half. The two halves use *different, swapped* row/col pins (see each `.dts`); the right half applies `col-offset = <7>` onto the 14-column `default_transform`.
-- `P0.05` (`AIN3`, `&adc 3`) is the `vbatt` voltage-divider input (never drive `P0.05` as GPIO; an old `pinmux.c` template that drove it low was removed). There is no `CONFIG_BOARD_CORNIX` symbol — guard per-board code with `CONFIG_BOARD_CORNIX_LEFT`/`_RIGHT`/`_PH_LEFT`.
+- `P0.05` (`AIN3`, `&adc 3`) is the `vbatt` voltage-divider input (never drive `P0.05` as GPIO; an old `pinmux.c` template that drove it low was removed). `vbatt` uses the board's own `zmk,cornix-battery-voltage-divider` driver (`battery_cornix.c`, built from the board `CMakeLists.txt`): ZMK's divider driver with ZMK's linear 3.45–4.2 V mapping swapped for the LiPo curve in `battery_curve.h` (host-tested). The indicator's 20% low / 95% full thresholds read against that curve. There is no `CONFIG_BOARD_CORNIX` symbol — guard per-board code with `CONFIG_BOARD_CORNIX_LEFT`/`_RIGHT`/`_PH_LEFT`.
 - P0.09/P0.10 (NFC pads) are matrix columns; `cornix.dtsi` sets `&uicr { nfct-pins-as-gpios; }` to keep them GPIOs.
 - **Split-link timing**: halves need a forced sync every ~45 ms for RC-clock drift. `cornix_left` runs 11.25 ms / latency 3; the USB-powered dongle runs 7.5 ms / latency 5. A runtime idle-aware conn-param switch was tried and removed — it caused split disconnects (see `boards/jzf/cornix/CMakeLists.txt`).
 - Encoders (`alps,ec11`) are declared disabled in `cornix_sensors.dtsi` and enabled per-half in the `.dts`.
@@ -74,7 +75,7 @@ Hardware facts that constrain edits:
 
 - **`cornix_indicator`** — holds all custom C in the repo; despite the name it also implements the reliability features:
   - `cornix_indicator.c` (~950 lines) — RGB status LED engine (battery / charging / BLE profile / peer link / caps-lock), LED power-rail gating via `zmk,ext-power-generic`, a `k_work_delayable` render loop, and the BLE dual-disconnect recovery driver. Tracks central-side split links via Zephyr's `BT_CONN_CB_DEFINE` (`BT_CONN_ROLE_CENTRAL`) and links against some **ZMK-internal symbols** (`zmk/workqueue.h`, `zmk_listener_activity`, …) — this is why the ZMK revision is pinned.
-  - `cornix_recovery.c` — firmware-halt self-recovery: overrides `k_sys_fatal_error_handler` to cold-reboot instead of halting, a 30 s hardware watchdog armed lazily on the first feed from the indicator loop (fed only while a system-workqueue heartbeat is also fresh, so a wedged `k_sys_work_q` resets too), MPU stack guards (`CONFIG_HW_STACK_PROTECTION`) so overflows fault into that reboot path, and a crash counter retained in **GPREGRET2** (GPREGRET1 belongs to the UF2 bootloader). 3 consecutive crashes → `bootmode_set(BOOTLOADER)`; beyond that → lock-free System OFF to save the battery.
+  - `cornix_recovery.c` — firmware-halt self-recovery: overrides `k_sys_fatal_error_handler` to cold-reboot instead of halting, a 30 s hardware watchdog armed lazily on the first feed from the indicator loop (fed only while a system-workqueue heartbeat is also fresh, so a wedged `k_sys_work_q` resets too), MPU stack guards (`CONFIG_HW_STACK_PROTECTION`) so overflows fault into that reboot path, and a crash counter retained in **GPREGRET2** (GPREGRET1 belongs to the UF2 bootloader). 3 consecutive crashes → `bootmode_set(BOOTLOADER)`; beyond that → lock-free System OFF to save the battery. Every recovery reset also appends a 32-byte record (kind, K_ERR reason, PC/LR, thread, reset cause, git hash) to the 4K `crash_log_partition` page carved from the end of the code partition in `nrf_e73.dtsi` — **don't move `storage_partition`** to make room for anything (it would wipe settings and bonds). Writes use raw NVMC registers (lock-free, from the fatal handler and EARLY init), never the flash driver. `cornix_crash_gatt.c` (central only) exposes the newest 15 records (kept under the 512 B ATT attribute limit) over a custom GATT service read by `cornix-battery --crashes`; record layout lives in `cornix_recovery.h`.
   - `reconnect_policy.h` — header-only pure state machine (arm / schedule / cancel) for the dual-disconnect fallback. **Keep it free of Zephyr dependencies** — `tests/reconnect_policy_test.c` compiles it standalone.
   - `cornix_indicator.overlay` enables `spi3` + `ws2812` + `led_power` (all declared `disabled` in the board dtsi) and exports the `status-ws2812` / `status-led-power` aliases the C code resolves via `DT_ALIAS`.
 - **`cornix_dongle_adapter`** — matrix/BLE glue for custom dongle boards (`CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=2`, 7 BLE connections).
