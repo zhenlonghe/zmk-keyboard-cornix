@@ -39,7 +39,7 @@ These are the only tests that run in CI.
 
 ### Battery reader (macOS host tool)
 
-`tools/cornix-battery.swift` — single-file CoreBluetooth CLI (`swiftc -O tools/cornix-battery.swift -o …`) that reads both halves' battery from the left half's BAS. Left/right are told apart by the CUD descriptor: central's own Battery Level has none, ZMK's `BATTERY_LEVEL_PROXY` characteristics carry `"Peripheral N"`. `--fw` also reads the DIS Firmware Revision, which `boards/jzf/cornix/pre_dt_board.cmake` fills with `git describe` at configure time (via the `CORNIX_FW_REV` env var → `Kconfig.defconfig`; it deletes a stale `.config` when the revision changes). Not built or tested in CI. There are no ZMK snapshot tests checked in.
+`tools/cornix-battery.swift` — single-file CoreBluetooth CLI (`swiftc -O tools/cornix-battery.swift -o …`) that reads both halves' battery from the left half's BAS. Left/right are told apart by the CUD descriptor: central's own Battery Level has none, ZMK's `BATTERY_LEVEL_PROXY` characteristics carry `"Peripheral N"`. `--fw` also reads the DIS Firmware Revision: `boards/jzf/cornix/gen_fw_rev.cmake` writes `git describe` + the short hash into a generated header on every build, included only by `cornix_fw_rev.c`, which injects the string into DIS at boot via `settings_runtime_set("bt/dis/fw")` (`BT_DIS_SETTINGS`) and exports the hash for crash records. **Keep the revision out of Kconfig** — a `CONFIG_` string lands in `autoconf.h` and forces a full rebuild on every commit. Separately, `pre_dt_board.cmake` drops `.config` when the board's `Kconfig*` files change, since Zephyr would otherwise keep a stale `.config` on `-p auto` builds and mask new defaults. Not built or tested in CI. There are no ZMK snapshot tests checked in.
 
 ### CI
 

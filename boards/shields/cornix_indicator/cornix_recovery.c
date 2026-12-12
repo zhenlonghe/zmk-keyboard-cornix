@@ -88,9 +88,8 @@ K_WORK_DELAYABLE_DEFINE(crash_count_clear_work, crash_count_clear_work_handler);
  * per word, which only matters with the radio running — i.e. in the fatal
  * handler, which is about to reboot anyway.
  */
-#ifndef CORNIX_GIT_HASH
-#define CORNIX_GIT_HASH 0
-#endif
+/* Short commit hash of this build (boards/jzf/cornix/cornix_fw_rev.c). */
+extern const uint32_t cornix_fw_git_hash;
 
 #define CRASH_LOG_NODE DT_NODELABEL(crash_log_partition)
 #define CRASH_LOG_ADDR (DT_REG_ADDR(DT_NODELABEL(flash0)) + DT_REG_ADDR(CRASH_LOG_NODE))
@@ -212,7 +211,7 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf) 
 
     struct cornix_crash_record rec = {
         .magic_kind = CORNIX_CRASH_MAGIC | CORNIX_CRASH_FATAL,
-        .fw_hash = CORNIX_GIT_HASH,
+        .fw_hash = cornix_fw_git_hash,
         .reason = reason,
         .pc = esf != NULL ? esf->basic.pc : 0,
         .lr = esf != NULL ? esf->basic.lr : 0,
@@ -257,7 +256,7 @@ static int cornix_crash_count_early_init(void) {
                 .magic_kind = CORNIX_CRASH_MAGIC | ((reset_cause & RESET_WATCHDOG) != 0
                                                         ? CORNIX_CRASH_WATCHDOG
                                                         : CORNIX_CRASH_LOCKUP),
-                .fw_hash = CORNIX_GIT_HASH,
+                .fw_hash = cornix_fw_git_hash,
                 .reset_cause = reset_cause,
                 .crash_count = crash_count,
             };

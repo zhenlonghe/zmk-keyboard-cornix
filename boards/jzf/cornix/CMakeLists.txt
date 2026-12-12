@@ -15,20 +15,22 @@ zephyr_library_sources_ifdef(
 if(CONFIG_SHIELD_CORNIX_INDICATOR AND CONFIG_ZMK_SPLIT_ROLE_CENTRAL AND CONFIG_ZMK_BLE)
   zephyr_library_sources(../../shields/cornix_indicator/cornix_crash_gatt.c)
 endif()
-# Commit stamped into each crash-log record (cornix_recovery.c), so a logged
-# PC can be resolved against the matching build's zmk.elf. pre_dt_board.cmake
-# re-runs CMake whenever HEAD moves, which keeps this current.
-execute_process(
-  COMMAND git -c safe.directory=* rev-parse --short=8 HEAD
-  WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR}
-  OUTPUT_VARIABLE cornix_git_hash
-  OUTPUT_STRIP_TRAILING_WHITESPACE
-  ERROR_QUIET
+# Firmware revision (DIS) and commit hash (crash-log records), regenerated on
+# every build into a header that only cornix_fw_rev.c includes; see
+# gen_fw_rev.cmake. BYPRODUCTS makes Ninja restat the header, so an unchanged
+# revision recompiles nothing and a changed one recompiles that one file.
+set(cornix_fw_rev_dir ${CMAKE_CURRENT_BINARY_DIR}/cornix_generated)
+add_custom_target(cornix_fw_rev
+  COMMAND ${CMAKE_COMMAND}
+    -DSRC_DIR=${CMAKE_CURRENT_LIST_DIR}
+    -DOUT=${cornix_fw_rev_dir}/cornix_fw_rev_generated.h
+    -P ${CMAKE_CURRENT_LIST_DIR}/gen_fw_rev.cmake
+  BYPRODUCTS ${cornix_fw_rev_dir}/cornix_fw_rev_generated.h
+  VERBATIM
 )
-if(NOT cornix_git_hash MATCHES "^[0-9a-f]+$")
-  set(cornix_git_hash 0)
-endif()
-zephyr_library_compile_definitions(CORNIX_GIT_HASH=0x${cornix_git_hash})
+add_dependencies(${ZEPHYR_CURRENT_LIBRARY} cornix_fw_rev)
+zephyr_library_sources(cornix_fw_rev.c)
+zephyr_library_include_directories(${cornix_fw_rev_dir})
 # Don't bring back the idle-aware split link (cornix_split_params.c, removed;
 # see git history) as-is: its ACTIVE -> IDLE connection update is issued while
 # the peripheral runs latency 3, and Zephyr's controller sets the instant only

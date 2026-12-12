@@ -137,6 +137,27 @@ choice BT_CTLR_TX_PWR
 	default BT_CTLR_TX_PWR_PLUS_8
 endchoice
 
+# Skip a radio event whose prepare ran late instead of asserting. With the
+# Zephyr default (y), a late prepare (CPU held up by flash writes, RC
+# calibration, or the central juggling host link + split link + scan/adv)
+# hits LL_ASSERT_OVERHEAD -> k_oops, which cornix_recovery.c turns into a
+# cold reboot that drops both links for seconds. With n, lll.c drops just
+# that event (-ECANCELED -> 0); a sustained run of skips still ends in a
+# supervision timeout and the normal reconnect. Not driven by a logged
+# crash (the left half's crash log was empty when this was set): it closes
+# a reboot path the halt-recovery spec suspected.
+config BT_CTLR_ASSERT_OVERHEAD_START
+	default n
+
+# NVS lookup caches (~1 KB RAM, of ~190 KB free). Without them every ID
+# lookup in settings_load (each boot, including every wake from System OFF)
+# and every settings save walks the allocation-table entries linearly.
+config NVS_LOOKUP_CACHE
+	default y
+
+config SETTINGS_NVS_NAME_CACHE
+	default y
+
 config EC11
 	default y
 
@@ -144,13 +165,28 @@ choice EC11_TRIGGER_MODE
 	default EC11_TRIGGER_GLOBAL_THREAD
 endchoice
 
-# Firmware revision (git describe) in the BLE Device Information Service;
-# CORNIX_FW_REV is exported by pre_dt_board.cmake.
+# Firmware revision (git describe) in the BLE Device Information Service,
+# read by tools/cornix-battery --fw. The string itself must not live in
+# Kconfig: autoconf.h is included by every source file, so each new commit
+# (or the tree going dirty) recompiled the whole build. cornix_fw_rev.c
+# injects it at boot through DIS's settings handler (runtime backend:
+# nothing is written to flash); the Kconfig string is only the placeholder.
 config BT_DIS_FW_REV
 	default y
 
 config BT_DIS_FW_REV_STR
-	default "$(CORNIX_FW_REV)"
+	default "unknown"
+
+config BT_DIS_SETTINGS
+	default y
+
+config SETTINGS_RUNTIME
+	default y if BT_DIS_SETTINGS
+
+# DIS string buffers under BT_DIS_SETTINGS (Zephyr default 21) must fit a
+# "vX.Y-N-gHASH-dirty" describe.
+config BT_DIS_STR_MAX
+	default 40
 
 ## disable rgb by default
 config ZMK_RGB_UNDERGLOW
