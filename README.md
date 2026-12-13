@@ -131,8 +131,8 @@ All indications fade in and out smoothly, and every connection animation goes da
 
 | State | Pattern |
 | --- | --- |
-| Charging (below 95 %) | green breathing |
-| Charge complete (≥ 95 %, still plugged) | solid green for 3 s, then off |
+| Charging | green breathing |
+| Charge complete (still plugged) | solid green for 3 s, then off. Detected when the cell voltage holds steady near 4.2 V for 30 min (the charger's constant-voltage phase); a half already ≥ 95 % when plugged in counts as complete at once |
 | Battery ≤ 20 % (not charging) | coral double-blink burst for 5 s, repeated every 5 min |
 | Right half lost (left half only) | blue breathing, up to 60 s, then dark |
 | Right half (re)connected (left half only) | soft blue double-pulse, then off |
@@ -156,27 +156,33 @@ Profile colours 0–4: sapphire, green, purple, red, pink. The default device (p
 
 Each half shows its own battery on its inner LED.
 
-### Reading both batteries on macOS
+### Keyboard status on macOS (`cornix`)
 
-macOS only shows the left half's battery. `tools/cornix-battery.swift` reads both over the Battery Service the left half already exposes (the right half's level is proxied by ZMK). It needs a no-dongle setup with the keyboard connected to the Mac.
+macOS only shows the left half's battery. `tools/cornix.swift` is a small CLI that reads everything from the left half's diagnostic service in one go: both halves' battery and charging, firmware parity, split/host link health, and both halves' crash logs. It needs a no-dongle setup with the keyboard connected to the Mac.
 
 ```bash
-swiftc -O tools/cornix-battery.swift -o /opt/homebrew/bin/cornix-battery
-cornix-battery            # left 55%  right 68%
-cornix-battery --json     # {"left":55,"right":68}
-cornix-battery --fw       # left 55%  right 68%  fw v3.0.1-2-gabc1234 (left half's build)
-cornix-battery --crashes  # left half's crash log (see below)
-cornix-battery --diag     # dual-half mV/%, fw parity, live split/host RSSI & TX power, both crash logs
+swiftc -O tools/cornix.swift -o /opt/homebrew/bin/cornix
+cornix           # status (below)
+cornix --json    # same, as JSON
 ```
 
-`--name` matches the device name (default `Cornix`). `--timeout` sets how many seconds to wait (default 5). The first run asks for Bluetooth access for your terminal.
+```
+固件  v4.0-2-gfe0d803  ✓ 两侧一致
+左半   92%  4133 mV          运行 11m13s
+右半   95%  4159 mV  充电中  运行 10m35s
+分体  打字 13.75 ms / lat 2  RSSI -68 dBm  TX +8 dBm  断连 1  自愈 1
+主机  BLE 0  15 ms / lat 22  RSSI -61 dBm  自愈 0
+崩溃  无
+```
 
-**Crash log.** Every recovery reboot (fatal error, watchdog, CPU lockup) appends a record to a dedicated flash page on that half; it survives firmware updates and keeps up to 128 entries (a full page wraps on the next crash). `--crashes` reads the newest 15 entries of the left half's log (the right half records too, but the Mac can't reach it):
+The right half's numbers come from a snapshot the left half fetches over the split link; when it's stale, `cornix` waits up to 3 s for a fresh one. `--name` matches the device name (default `Cornix`), `--timeout` sets how many seconds to wait (default 8). The first run asks for Bluetooth access for your terminal.
+
+**Crash log.** Every recovery reboot (fatal error, watchdog, CPU lockup) appends a record to a dedicated flash page on that half; it survives firmware updates and keeps up to 128 entries (a full page wraps on the next crash). `cornix` lists the newest entries of both halves (up to 15 on the left, 6 on the right):
 
 ```
-左半崩溃日志：共 2 条
-#1  fatal  KERNEL_OOPS  pc=0x0001a2b4 lr=0x0001a1f9 thread=0x20003c58  fw=87bfb241  连续第 1 次
-#2  watchdog  reset_cause=0x00000010  fw=87bfb241  连续第 1 次
+崩溃  左 2 次  右 0 次
+  左 #1 fatal  KERNEL_OOPS  pc=0x0001a2b4 lr=0x0001a1f9  fw 87bfb241  连续第 1 次
+  左 #2 watchdog  reset_cause=0x00000010  fw 87bfb241  连续第 1 次
 ```
 
 `fw` is the build's commit. To turn `pc`/`lr` into a source line, build that commit locally and run:

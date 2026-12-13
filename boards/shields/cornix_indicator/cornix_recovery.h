@@ -11,7 +11,7 @@ void cornix_recovery_feed(void);
 
 /* Crash log: one 32-byte record per recovery reset, appended to the
  * crash_log_partition flash page (nrf_e73.dtsi). Layout is also decoded by
- * tools/cornix-battery.swift --crashes; bump CORNIX_CRASH_LOG_VERSION if it
+ * tools/cornix.swift; bump CORNIX_CRASH_LOG_VERSION if it
  * changes.
  */
 #define CORNIX_CRASH_LOG_VERSION 1

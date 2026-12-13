@@ -6,7 +6,7 @@
  *  - a fatal-error handler that cold-reboots instead of halting forever, and
  *  - a hardware watchdog fed from the indicator work loop.
  * Each recovery reset also leaves a record in a flash crash log, so a reboot
- * nobody saw can be diagnosed afterwards (cornix-battery --crashes).
+ * nobody saw can be diagnosed afterwards (cornix).
  *
  * SPDX-License-Identifier: MIT
  */

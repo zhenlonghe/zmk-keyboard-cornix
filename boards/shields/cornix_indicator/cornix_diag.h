@@ -9,7 +9,7 @@
 
 #include "cornix_recovery.h"
 
-/* Keep UUIDs and packed struct offsets in sync with tools/cornix-battery.swift. */
+/* Keep UUIDs and packed struct offsets in sync with tools/cornix.swift. */
 #define CORNIX_CRASH_SERVICE_UUID                                                                  \
     BT_UUID_128_ENCODE(0x7f70c18a, 0x56c4, 0x4bae, 0x85e2, 0x124b362aea0d)
 #define CORNIX_CRASH_LOG_CHAR_UUID                                                                 \

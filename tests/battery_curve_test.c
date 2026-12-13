@@ -98,6 +98,57 @@ int main(void) {
         failures++;
     }
 
+    /* Charge detector: the plug-in voltage jump alone is not "full". */
+    struct cornix_charge_detector d;
+    const int64_t min = 60 * 1000;
+    cornix_charge_start(&d, false);
+    if (cornix_charge_update(&d, 4120, 0)) {
+        fprintf(stderr, "FAIL: charge full on first high reading\n");
+        failures++;
+    }
+    /* Constant-current climb (~1 mV/min, slowest case) never holds a 30 min plateau. */
+    bool early = false;
+    for (int t = 0; t <= 14; t++) {
+        early |= cornix_charge_update(&d, (uint16_t)(4120 + 5 * t), t * 5 * min);
+    }
+    if (early) {
+        fprintf(stderr, "FAIL: charge full while voltage still rising\n");
+        failures++;
+    }
+    /* Constant-voltage plateau with +-4 mV noise: full after 30 min, not before. */
+    int64_t cv_start = 75 * min;
+    bool at29 = false, at31 = false;
+    for (int t = 0; t <= 31; t++) {
+        bool full = cornix_charge_update(&d, (uint16_t)(4205 + ((t % 3) - 1) * 4), cv_start + t * min);
+        if (t == 29) at29 = full;
+        if (t == 31) at31 = full;
+    }
+    if (at29 || !at31) {
+        fprintf(stderr, "FAIL: charge plateau full at29=%d at31=%d, want 0/1\n", at29, at31);
+        failures++;
+    }
+    /* Latched until restart (unplug); relaxation after termination stays full. */
+    if (!cornix_charge_update(&d, 4150, cv_start + 40 * min)) {
+        fprintf(stderr, "FAIL: charge full not latched\n");
+        failures++;
+    }
+    /* Below the floor never counts as a plateau (e.g. weak charger, sagging cell). */
+    cornix_charge_start(&d, false);
+    bool low = false;
+    for (int t = 0; t <= 120; t++) {
+        low |= cornix_charge_update(&d, 4050, t * min);
+    }
+    if (low) {
+        fprintf(stderr, "FAIL: charge full below floor\n");
+        failures++;
+    }
+    /* Already full at rest when plugged in. */
+    cornix_charge_start(&d, true);
+    if (!cornix_charge_update(&d, 4180, 0)) {
+        fprintf(stderr, "FAIL: charge already-full start\n");
+        failures++;
+    }
+
     if (failures != 0) {
         return EXIT_FAILURE;
     }

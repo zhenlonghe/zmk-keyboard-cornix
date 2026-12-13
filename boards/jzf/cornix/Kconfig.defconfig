@@ -166,7 +166,7 @@ choice EC11_TRIGGER_MODE
 endchoice
 
 # Firmware revision (git describe) in the BLE Device Information Service,
-# read by tools/cornix-battery --fw. The string itself must not live in
+# read by tools/cornix.swift. The string itself must not live in
 # Kconfig: autoconf.h is included by every source file, so each new commit
 # (or the tree going dirty) recompiled the whole build. cornix_fw_rev.c
 # injects it at boot through DIS's settings handler (runtime backend:

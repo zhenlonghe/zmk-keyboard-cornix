@@ -72,3 +72,56 @@ static inline uint16_t cornix_mv_filter_update(struct cornix_mv_filter *f, uint1
     f->q4 += (((int32_t)mv << 4) - f->q4) / 4;
     return (uint16_t)((f->q4 + 8) >> 4);
 }
+
+/* Charge-complete detection for the indicator. The board has no charger
+ * status pin, so "full" has to come from the divider voltage, but not from
+ * cornix_lipo_mv_to_pct(): charge current lifts the terminal voltage, and a
+ * 74% cell read 4159 mV (95%, "full") moments after plug-in, so the charging
+ * LED went dark before the cell was charged. Instead, wait for the charger's
+ * constant-voltage phase, where the cell pins near 4.2 V and stops rising:
+ * full = at least CORNIX_CHARGE_FULL_MIN_MV with no rise above
+ * CORNIX_CHARGE_PLATEAU_MV for CORNIX_CHARGE_PLATEAU_MS. In the
+ * constant-current phase the voltage climbs several mV per minute, so a 30 min
+ * plateau only appears once current is tapering. The floor sits well under
+ * 4.2 V to tolerate divider/SAADC offset. A half already >= 95% at rest when
+ * plugged in starts out full (the charger may not even restart). Once full,
+ * it stays full until unplugged. */
+#define CORNIX_CHARGE_FULL_MIN_MV 4100U
+#define CORNIX_CHARGE_PLATEAU_MV 10U
+#define CORNIX_CHARGE_PLATEAU_MS (30 * 60 * 1000)
+
+struct cornix_charge_detector {
+    bool full;
+    bool tracking;
+    uint16_t ref_mv;
+    int64_t ref_since_ms;
+};
+
+static inline void cornix_charge_start(struct cornix_charge_detector *d, bool already_full) {
+    d->full = already_full;
+    d->tracking = false;
+    d->ref_mv = 0;
+    d->ref_since_ms = 0;
+}
+
+/* Feed every voltage reading taken while VBUS is present; returns d->full. */
+static inline bool cornix_charge_update(struct cornix_charge_detector *d, uint16_t mv,
+                                        int64_t now_ms) {
+    if (d->full) {
+        return true;
+    }
+    if (mv < CORNIX_CHARGE_FULL_MIN_MV) {
+        d->tracking = false;
+        return false;
+    }
+    if (!d->tracking || mv > d->ref_mv + CORNIX_CHARGE_PLATEAU_MV) {
+        d->tracking = true;
+        d->ref_mv = mv;
+        d->ref_since_ms = now_ms;
+        return false;
+    }
+    if (now_ms - d->ref_since_ms >= CORNIX_CHARGE_PLATEAU_MS) {
+        d->full = true;
+    }
+    return d->full;
+}

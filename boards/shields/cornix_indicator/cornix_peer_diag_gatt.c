@@ -2,7 +2,7 @@
  * Read-only GATT characteristic on peripheral halves (cornix_right /
  * cornix_ph_left) exposing filtered battery millivolts, VBUS state, uptime,
  * firmware git revision/hash, and the newest crash-log records to the central
- * half for `cornix-battery --diag`.
+ * half for `cornix`.
  *
  * SPDX-License-Identifier: MIT
  */

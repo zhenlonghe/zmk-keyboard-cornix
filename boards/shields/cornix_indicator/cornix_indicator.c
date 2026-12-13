@@ -38,6 +38,7 @@
 #include <zmk/events/split_peripheral_status_changed.h>
 #include <zmk/workqueue.h>
 
+#include "../../jzf/cornix/battery_curve.h"
 #include "cornix_recovery.h"
 #include "reconnect_policy.h"
 
@@ -123,6 +124,8 @@ struct indicator_state {
     bool battery_known;
     uint8_t battery;
     bool charging;
+    /* Charge-complete detector (battery_curve.h); valid while charging. */
+    struct cornix_charge_detector charge;
     uint8_t ble_profile;
     bool ble_connected;
     bool ble_advertising;
@@ -349,6 +352,8 @@ static void set_charging_locked(bool charging, int64_t now) {
 
     state.charging = charging;
     state.charge_since = now;
+    /* state.battery still holds the last pre-plug (resting) reading here. */
+    cornix_charge_start(&state.charge, charging && battery_at_least(BATTERY_FULL));
 #if IS_ENABLED(CONFIG_ZMK_SLEEP) && !IS_ENABLED(CONFIG_USB_DEVICE_STACK)
     if (charging) {
         last_charge_keepalive = INT64_MIN / 2;
@@ -357,17 +362,25 @@ static void set_charging_locked(bool charging, int64_t now) {
     state.pending = true;
 }
 
-static void set_battery_locked(uint8_t level, int64_t now) {
-    bool was_full = battery_at_least(BATTERY_FULL);
+static void set_battery_locked(uint8_t level) {
     bool changed = !state.battery_known || state.battery != level;
 
     state.battery_known = true;
     state.battery = level;
 
-    if (state.charging && level >= BATTERY_FULL && !was_full) {
-        state.charge_since = now;
-    }
     if (changed) {
+        state.pending = true;
+    }
+}
+
+/* Full comes from the voltage plateau, not the SoC under charge current; see
+ * cornix_charge_update() in battery_curve.h. */
+static void update_charge_full_locked(uint16_t mv, int64_t now) {
+    if (!state.charging || state.charge.full) {
+        return;
+    }
+    if (cornix_charge_update(&state.charge, mv, now)) {
+        state.charge_since = now;
         state.pending = true;
     }
 }
@@ -582,7 +595,7 @@ static bool low_blinking(int64_t now) {
 
 static struct effect inner_effect(int64_t now) {
     if (state.charging) {
-        if (battery_at_least(BATTERY_FULL)) {
+        if (state.charge.full) {
             return elapsed_less_than(now, state.charge_since, NOTICE_MS)
                        ? (struct effect){EFFECT_SOLID, GREEN}
                        : (struct effect){EFFECT_OFF, OFF};
@@ -813,6 +826,14 @@ static void indicator_work_handler(struct k_work *work) {
             sampled_soc = CLAMP(soc.val1, 0, 100);
         }
     }
+    /* Latest divider reading from whichever sampler ran last (ZMK's 300 s
+     * timer while ACTIVE, the 60 s sample above otherwise); no ADC access. */
+    uint16_t charge_mv = 0;
+    struct sensor_value volts;
+    if (vbus && device_is_ready(battery_dev) &&
+        sensor_channel_get(battery_dev, SENSOR_CHAN_GAUGE_VOLTAGE, &volts) == 0) {
+        charge_mv = (uint16_t)CLAMP(volts.val1 * 1000 + volts.val2 / 1000, 0, UINT16_MAX);
+    }
 #endif
 
     k_mutex_lock(&state_mutex, K_FOREVER);
@@ -820,10 +841,13 @@ static void indicator_work_handler(struct k_work *work) {
 
     set_charging_locked(vbus, now);
     if (sampled_soc >= 0) {
-        set_battery_locked((uint8_t)sampled_soc, now);
+        set_battery_locked((uint8_t)sampled_soc);
     } else if (!state.battery_known) {
-        set_battery_locked(zmk_battery_state_of_charge(), now);
+        set_battery_locked(zmk_battery_state_of_charge());
     }
+#if DT_HAS_CHOSEN(zmk_battery)
+    update_charge_full_locked(charge_mv, now);
+#endif
     set_peer_connected_locked(read_peer_connected(), now);
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
@@ -863,7 +887,7 @@ static void indicator_work_handler(struct k_work *work) {
 #if IS_ENABLED(CONFIG_ZMK_SLEEP) && !IS_ENABLED(CONFIG_USB_DEVICE_STACK)
     bool charge_keepalive_due = false;
     if (!state.sleeping && state.charging &&
-        (!battery_at_least(BATTERY_FULL) || elapsed_less_than(now, state.charge_since, NOTICE_MS)) &&
+        (!state.charge.full || elapsed_less_than(now, state.charge_since, NOTICE_MS)) &&
         now - last_charge_keepalive >= CHARGE_KEEPALIVE_MS) {
         last_charge_keepalive = now;
         charge_keepalive_due = true;
@@ -921,7 +945,7 @@ static int indicator_listener(const zmk_event_t *eh) {
 
     const struct zmk_battery_state_changed *battery = as_zmk_battery_state_changed(eh);
     if (battery != NULL) {
-        set_battery_locked(battery->state_of_charge, now);
+        set_battery_locked(battery->state_of_charge);
     }
 
     const struct zmk_split_peripheral_status_changed *split =

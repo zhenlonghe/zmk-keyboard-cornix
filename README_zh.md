@@ -128,8 +128,8 @@ Cornix 每半有 2 颗可寻址 LED——**内侧**与**外侧**各一颗。`cor
 
 | 状态 | 灯效 |
 | --- | --- |
-| 充电中（<95%） | 绿色呼吸 |
-| 充满（≥95%，仍插电） | 绿色常亮 3 秒后熄灭 |
+| 充电中 | 绿色呼吸 |
+| 充满（仍插电） | 绿色常亮 3 秒后熄灭。判定方式：电池电压在 4.2 V 附近稳定 30 分钟（充电器的恒压阶段）；插电时已 ≥95% 则直接视为充满 |
 | 低电量（≤20% 且未充电） | 珊瑚色双闪 5 秒，每 5 分钟提醒一次 |
 | 右半失联（仅左半） | 蓝色呼吸，最长 60 秒后熄灭 |
 | 右半（重新）连上（仅左半） | 蓝色柔和双闪后熄灭 |
@@ -153,27 +153,33 @@ Profile 0–4 颜色依次为：蓝宝石、绿、紫、红、粉。默认设备
 
 两半的内侧 LED 各自显示本半电池状态。
 
-### 在 macOS 上读取两半电量
+### 在 macOS 上查看键盘状态（`cornix`）
 
-macOS 只显示左半电量。`tools/cornix-battery.swift` 通过左半暴露的 Battery Service 同时读取两半电量（右半电量由 ZMK 代理）。适用于无 dongle 布局，键盘需已连接这台 Mac。
+macOS 只显示左半电量。`tools/cornix.swift` 是一个小工具，一次从左半的诊断服务读出全部信息：两半电量与充电状态、两侧固件是否一致、分体与主机链路状态，以及两半的崩溃记录。适用于无 dongle 布局，键盘需已连接这台 Mac。
 
 ```bash
-swiftc -O tools/cornix-battery.swift -o /opt/homebrew/bin/cornix-battery
-cornix-battery            # left 55%  right 68%
-cornix-battery --json     # {"left":55,"right":68}
-cornix-battery --fw       # left 55%  right 68%  fw v3.0.1-2-gabc1234（左半固件的构建版本）
-cornix-battery --crashes  # 左半崩溃日志（见下）
-cornix-battery --diag     # 双半精确 mV/%、双侧固件一致性、分体与主机实时 RSSI/发射功率/连接参数及双侧崩溃日志
+swiftc -O tools/cornix.swift -o /opt/homebrew/bin/cornix
+cornix           # 状态（见下）
+cornix --json    # 同上，JSON 格式
 ```
 
-`--name` 按设备名匹配（默认 `Cornix`），`--timeout` 为等待秒数（默认 5）。首次运行会请求终端的蓝牙权限。
+```
+固件  v4.0-2-gfe0d803  ✓ 两侧一致
+左半   92%  4133 mV          运行 11m13s
+右半   95%  4159 mV  充电中  运行 10m35s
+分体  打字 13.75 ms / lat 2  RSSI -68 dBm  TX +8 dBm  断连 1  自愈 1
+主机  BLE 0  15 ms / lat 22  RSSI -61 dBm  自愈 0
+崩溃  无
+```
 
-**崩溃日志。** 每次恢复重启（fatal 错误、看门狗、CPU lockup）都会在该半的专用 flash 页追加一条记录，刷新固件不会清掉，最多保留 128 条（写满后在下一次崩溃时清空重写）。`--crashes` 读取左半日志中最近的 15 条（右半也会记录，但 Mac 连不到右半）：
+右半数据来自左半经分体链路拉取的快照；快照过期时 `cornix` 会最多等 3 秒拿新数据。`--name` 按设备名匹配（默认 `Cornix`），`--timeout` 为等待秒数（默认 8）。首次运行会请求终端的蓝牙权限。
+
+**崩溃日志。** 每次恢复重启（fatal 错误、看门狗、CPU lockup）都会在该半的专用 flash 页追加一条记录，刷新固件不会清掉，最多保留 128 条（写满后在下一次崩溃时清空重写）。`cornix` 列出两半最近的记录（左半最多 15 条，右半最多 6 条）：
 
 ```
-左半崩溃日志：共 2 条
-#1  fatal  KERNEL_OOPS  pc=0x0001a2b4 lr=0x0001a1f9 thread=0x20003c58  fw=87bfb241  连续第 1 次
-#2  watchdog  reset_cause=0x00000010  fw=87bfb241  连续第 1 次
+崩溃  左 2 次  右 0 次
+  左 #1 fatal  KERNEL_OOPS  pc=0x0001a2b4 lr=0x0001a1f9  fw 87bfb241  连续第 1 次
+  左 #2 watchdog  reset_cause=0x00000010  fw 87bfb241  连续第 1 次
 ```
 
 `fw` 是该固件的 commit。要把 `pc`/`lr` 换算成源码行，在本地编译那个 commit 后执行：

@@ -1,7 +1,7 @@
 /*
  * Central-only diagnostic GATT service (`cornix_left`):
- *   - Crash-log characteristic (`tools/cornix-battery.swift --crashes`)
- *   - Full dual-half telemetry characteristic (`tools/cornix-battery.swift --diag`),
+ *   - Crash-log characteristic (`tools/cornix.swift`)
+ *   - Full dual-half telemetry characteristic (`tools/cornix.swift`),
  *     aggregating local battery mV / firmware / crash log / split & host BLE
  *     link health with cached telemetry fetched over GATT from `cornix_right`.
  *

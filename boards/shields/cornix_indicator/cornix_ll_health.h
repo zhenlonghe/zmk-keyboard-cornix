@@ -27,7 +27,7 @@ struct cornix_ll_conn_health {
  */
 bool cornix_ll_sample_conn_health(uint16_t handle, struct cornix_ll_conn_health *out);
 
-/* Non-destructive RSSI peek for host-link diagnostics (`cornix-battery --diag`). */
+/* Non-destructive RSSI peek for host-link diagnostics (`cornix`). */
 bool cornix_ll_peek_conn_rssi(uint16_t handle, int8_t *out_rssi);
 
 #endif
