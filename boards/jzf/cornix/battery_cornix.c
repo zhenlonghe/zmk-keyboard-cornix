@@ -3,12 +3,14 @@
  *
  * ZMK's zmk,battery-voltage-divider (app/module/drivers/sensor/battery/
  * battery_voltage_divider.c at the pinned revision) with one change: the
- * millivolt -> percent conversion. ZMK maps 3.45-4.2 V linearly, but a LiPo
- * cell spends most of its capacity on a flat 3.7-3.9 V plateau, so the linear
- * map reads ~10-15 points low mid-charge (3.80 V shows 33% for ~40%) and
- * reaches 0% only at 3.45 V, by which point the cell is nearly empty. With
- * the piecewise curve below the indicator's 20% low-battery alert (and the
- * levels the host sees) line up with remaining capacity instead.
+ * millivolt -> percent conversion. ZMK maps 3.45-4.2 V linearly, which
+ * tracks the curve above ~3.85 V but badly overstates the lower half: a LiPo
+ * cell at 3.73 V has ~20% left where the linear map still shows 38%, and the
+ * linear map only reaches 20% at 3.6 V, when the cell is nearly empty. With
+ * the piecewise curve below, the indicator's 20% low-battery alert (and the
+ * levels the host sees) line up with remaining capacity instead. Readings
+ * also pass through cornix_mv_filter (battery_curve.h) so plateau noise
+ * doesn't make the level wobble.
  *
  * The keyboard draws a few mA at most, so the open-circuit curve applies
  * without a load correction. ZMK's linear function can't be overridden (it
@@ -25,6 +27,7 @@
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
+#include <hal/nrf_power.h>
 
 #include "battery_curve.h"
 
@@ -48,6 +51,7 @@ struct cbvd_data {
     int16_t adc_raw;
     uint16_t millivolts;
     uint8_t state_of_charge;
+    struct cornix_mv_filter filter;
 };
 
 static int cbvd_sample_fetch(const struct device *dev, enum sensor_channel chan) {
@@ -76,10 +80,12 @@ static int cbvd_sample_fetch(const struct device *dev, enum sensor_channel chan)
     if (val < 0) {
         val = 0;
     }
-    data->millivolts = (uint16_t)MIN((uint64_t)val * cfg->full_ohm / cfg->output_ohm, UINT16_MAX);
+    uint16_t raw_mv = (uint16_t)MIN((uint64_t)val * cfg->full_ohm / cfg->output_ohm, UINT16_MAX);
+    data->millivolts = cornix_mv_filter_update(&data->filter, raw_mv,
+                                               nrf_power_usbregstatus_vbusdet_get(NRF_POWER));
     data->state_of_charge = cornix_lipo_mv_to_pct(data->millivolts);
-    LOG_DBG("ADC raw %d ~ %d mV => %u mV, %u%%", data->adc_raw, val, data->millivolts,
-            data->state_of_charge);
+    LOG_DBG("ADC raw %d ~ %d mV => %u mV (filtered %u mV), %u%%", data->adc_raw, val, raw_mv,
+            data->millivolts, data->state_of_charge);
     return 0;
 }
 

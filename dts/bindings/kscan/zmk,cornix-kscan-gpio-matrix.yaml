@@ -1,0 +1,43 @@
+description: Cornix GPIO keyboard matrix controller with eager press and post-release refractory debounce
+
+compatible: "zmk,cornix-kscan-gpio-matrix"
+
+include: kscan.yaml
+
+properties:
+  row-gpios:
+    type: phandle-array
+    required: true
+  col-gpios:
+    type: phandle-array
+    required: true
+  debounce-press-ms:
+    type: int
+    default: 0
+    description: Debounce time for key press in ms (0 = zero-latency eager press).
+  debounce-release-ms:
+    type: int
+    default: 8
+    description: Debounce time for key release in ms.
+  debounce-cooldown-ms:
+    type: int
+    default: 6
+    description: Post-release refractory window in ms ignoring leaf rebound chatter.
+  debounce-scan-period-ms:
+    type: int
+    default: 1
+    description: Time between matrix scans in ms while any key is active or cooling down.
+  wait-before-inputs-us:
+    type: int
+    default: 2
+    description: Column settle delay in microseconds before sampling row inputs.
+  wait-between-outputs-us:
+    type: int
+    default: 1
+    description: Column discharge delay in microseconds between consecutive output strobes.
+  diode-direction:
+    type: string
+    default: col2row
+    enum:
+      - row2col
+      - col2row

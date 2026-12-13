@@ -59,6 +59,45 @@ int main(void) {
         prev = pct;
     }
 
+    /* Filter: first sample seeds. */
+    struct cornix_mv_filter f = {0};
+    if (cornix_mv_filter_update(&f, 3820, false) != 3820) {
+        fprintf(stderr, "FAIL: filter seed\n");
+        failures++;
+    }
+    /* Single dip is attenuated to a quarter. */
+    uint16_t got = cornix_mv_filter_update(&f, 3800, false);
+    if (got != 3815) {
+        fprintf(stderr, "FAIL: filter dip -> %u, want 3815\n", got);
+        failures++;
+    }
+    /* Converges to a steady input. */
+    for (int i = 0; i < 40; i++) {
+        got = cornix_mv_filter_update(&f, 3750, false);
+    }
+    if (got != 3750) {
+        fprintf(stderr, "FAIL: filter converge -> %u, want 3750\n", got);
+        failures++;
+    }
+    /* VBUS present passes through; VBUS change re-seeds. */
+    if (cornix_mv_filter_update(&f, 4000, true) != 4000 ||
+        cornix_mv_filter_update(&f, 4050, true) != 4050) {
+        fprintf(stderr, "FAIL: filter pass-through on VBUS\n");
+        failures++;
+    }
+    if (cornix_mv_filter_update(&f, 3950, false) != 3950) {
+        fprintf(stderr, "FAIL: filter re-seed on unplug\n");
+        failures++;
+    }
+    /* Converges upward too (no monotonic clamp). */
+    for (int i = 0; i < 40; i++) {
+        got = cornix_mv_filter_update(&f, 3990, false);
+    }
+    if (got != 3990) {
+        fprintf(stderr, "FAIL: filter rise -> %u, want 3990\n", got);
+        failures++;
+    }
+
     if (failures != 0) {
         return EXIT_FAILURE;
     }

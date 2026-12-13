@@ -20,16 +20,18 @@
 
 
     kscan0: kscan {
-        compatible = "zmk,kscan-gpio-matrix";
+        compatible = "zmk,cornix-kscan-gpio-matrix";
         diode-direction = "col2row";
         wakeup-source;
-        // Press debounce was 3 ms (2 ms below the ZMK default) from
-        // 2026-08 to 2026-09 to shave press latency. Reverted to the 5 ms
-        // default after a home-row key (A) started registering double
-        // presses: switch contact bounce was outlasting the 3 ms window.
-        // Release debounce stays at the default: lowering it adds chatter
-        // risk with no felt latency benefit.
-        debounce-press-ms = <5>;
+        // Zero-latency eager press (0.0 ms) paired with an 8 ms open release
+        // integrator and a 6 ms post-release refractory window (14 ms total
+        // post-lift chatter immunity; see cornix_debounce.h). Earlier tests at
+        // symmetric 3 ms double-pressed on home-row key A because release
+        // rebound outlasted the 3 ms window when there was no post-release
+        // refractory deadtime.
+        debounce-press-ms = <0>;
+        debounce-release-ms = <8>;
+        debounce-cooldown-ms = <6>;
     };
 
     behaviors {
@@ -86,6 +88,10 @@
     sense-edge-mask = <((1 << 4) | (1 << 6))>;
 };
 
+// Don't move the LEDs to SPIM2 @ 8 MHz with 0x7C/0x60 frames (tried 2026-12):
+// both halves' LEDs went fully dark. 0x7C gives T1H = 625 ns, below the
+// WS2812B 650 ns minimum, so every 1 bit reads as 0. The setting below (SPIM
+// floors 6.4 MHz to 4 MHz: T1H 1250 ns / T0H 250 ns) is the known-good one.
 &spi3 {
     status = "disabled";
     compatible = "nordic,nrf-spim";

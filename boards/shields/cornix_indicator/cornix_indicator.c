@@ -21,6 +21,10 @@
 #include <zephyr/sys/reboot.h>
 
 #include <hal/nrf_power.h>
+#if !IS_ENABLED(CONFIG_USB_DEVICE_STACK) && IS_ENABLED(CONFIG_NRFX_POWER)
+#include <nrfx_power.h>
+#include <zephyr/dt-bindings/regulator/nrf5x.h>
+#endif
 
 #include <zmk/activity.h>
 #include <zmk/ble.h>
@@ -48,7 +52,10 @@
 #endif
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+#include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/hci_types.h>
+#include <zmk/split/transport/central.h>
 #else
 #include <zmk/split/bluetooth/peripheral.h>
 #endif
@@ -59,7 +66,15 @@ LOG_MODULE_REGISTER(cornix_indicator, CONFIG_ZMK_LOG_LEVEL);
 #define LED_POWER_NODE DT_ALIAS(status_led_power)
 
 #define ANIM_INTERVAL_MS 33
+#if IS_ENABLED(CONFIG_USB_DEVICE_STACK) || IS_ENABLED(CONFIG_NRFX_POWER)
+/* Halves with a USB stack get zmk_usb_conn_state_changed, and halves without
+ * one arm NRF_POWER's hardware USBDETECTED/USBREMOVED interrupt below, so idle
+ * wakeups only need to feed the 30 s hardware watchdog every 5 s.
+ */
 #define IDLE_INTERVAL_MS 5000
+#else
+#define IDLE_INTERVAL_MS 1000
+#endif
 #define NOTICE_MS 3000
 #define ACTIVITY_MS 60000
 #define LOW_ALERT_MS 5000
@@ -217,9 +232,15 @@ static void encoder_pins_resume(void) {}
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
 static struct cornix_reconnect_policy reconnect_policy;
+static struct cornix_soft_heal_policy soft_heal_policy;
 static struct k_work_delayable reconnect_recovery_work;
+static struct k_work_delayable soft_heal_work;
 static int64_t last_key_activity = -RECONNECT_RECENT_ACTIVITY_MS;
 static atomic_t peer_conn_count = ATOMIC_INIT(0);
+static atomic_t split_soft_kick_count = ATOMIC_INIT(0);
+static atomic_t host_soft_kick_count = ATOMIC_INIT(0);
+extern const struct zmk_split_transport_central bt_central;
+extern struct k_work update_advertising_work;
 #if IS_ENABLED(CONFIG_ZMK_USB)
 /* Guarded by state_mutex; see the zmk_usb_conn_state_changed handler. */
 static bool usb_hid_was_ready;
@@ -434,6 +455,87 @@ static void update_reconnect_recovery_locked(int64_t now) {
     } else if (action == CORNIX_RECONNECT_CANCEL) {
         k_work_cancel_delayable(&reconnect_recovery_work);
     }
+
+    uint32_t heal_delay_ms = cornix_soft_heal_delay_ms(&soft_heal_policy, &inputs);
+    enum cornix_reconnect_action heal_action = cornix_soft_heal_update(&soft_heal_policy, &inputs);
+    if (heal_action == CORNIX_RECONNECT_SCHEDULE) {
+        k_work_reschedule_for_queue(zmk_workqueue_lowprio_work_q(), &soft_heal_work,
+                                    K_MSEC(heal_delay_ms));
+    } else if (heal_action == CORNIX_RECONNECT_CANCEL) {
+        k_work_cancel_delayable(&soft_heal_work);
+    }
+}
+
+struct split_heal_scan_ctx {
+    bool any_connected;
+};
+
+static void cancel_stuck_split_connecting(struct bt_conn *conn, void *data) {
+    struct split_heal_scan_ctx *ctx = data;
+    struct bt_conn_info info;
+
+    if (bt_conn_get_info(conn, &info) != 0 || info.role != BT_CONN_ROLE_CENTRAL) {
+        return;
+    }
+    if (info.state == BT_CONN_STATE_CONNECTED) {
+        ctx->any_connected = true;
+    } else if (info.state == BT_CONN_STATE_CONNECTING) {
+        (void)bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+    }
+}
+
+static void soft_heal_work_handler(struct k_work *work) {
+    ARG_UNUSED(work);
+
+    k_mutex_lock(&state_mutex, K_FOREVER);
+    int64_t now = k_uptime_get();
+    set_peer_connected_locked(read_peer_connected(), now);
+    set_ble_state_locked(zmk_ble_active_profile_index(), zmk_ble_active_profile_is_connected(),
+                         now);
+    struct cornix_reconnect_inputs inputs = {
+        .host_connected = state.ble_connected,
+        .peer_connected = state.peer_connected,
+        .usb_active = usb_output_active(),
+        .deep_sleeping = state.sleeping,
+        .recent_activity = reconnect_activity_is_recent(now),
+    };
+    uint8_t host_attempt = 0;
+    uint8_t targets = cornix_soft_heal_expired(&soft_heal_policy, &inputs, &host_attempt);
+    update_reconnect_recovery_locked(now);
+    k_mutex_unlock(&state_mutex);
+
+    if (targets & CORNIX_SOFT_HEAL_TARGET_PEER) {
+        struct split_heal_scan_ctx scan_ctx = {0};
+        bt_conn_foreach(BT_CONN_TYPE_LE, cancel_stuck_split_connecting, &scan_ctx);
+        if (!scan_ctx.any_connected && bt_central.api != NULL &&
+            bt_central.api->set_enabled != NULL) {
+            LOG_WRN("Soft-healing stuck split scan");
+            (void)bt_central.api->set_enabled(false);
+            (void)bt_central.api->set_enabled(true);
+            atomic_inc(&split_soft_kick_count);
+        }
+    }
+
+    if (targets & CORNIX_SOFT_HEAL_TARGET_HOST) {
+        LOG_WRN("Soft-healing host advertising (attempt %u)", host_attempt);
+        if (host_attempt >= 2U) {
+            /* bt_set_name(bt_get_name()) short-circuits with 0 flash writes in
+             * Zephyr when unchanged, while forcing ble.c to stop and restart
+             * controller advertising if advertising_status drifted.
+             */
+            (void)zmk_ble_set_device_name((char *)bt_get_name());
+        }
+        k_work_submit(&update_advertising_work);
+        atomic_inc(&host_soft_kick_count);
+    }
+}
+
+uint16_t cornix_indicator_split_soft_kicks(void) {
+    return (uint16_t)MIN(atomic_get(&split_soft_kick_count), UINT16_MAX);
+}
+
+uint16_t cornix_indicator_host_soft_kicks(void) {
+    return (uint16_t)MIN(atomic_get(&host_soft_kick_count), UINT16_MAX);
 }
 
 static void reconnect_recovery_work_handler(struct k_work *work) {
@@ -975,6 +1077,13 @@ DEVICE_DEFINE(cornix_indicator_pm_dev, "cornix_indicator_pm", NULL,
               PM_DEVICE_GET(cornix_indicator_pm_dev), NULL, NULL, POST_KERNEL,
               CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
 
+#if !IS_ENABLED(CONFIG_USB_DEVICE_STACK) && IS_ENABLED(CONFIG_NRFX_POWER)
+static void indicator_vbus_event_handler(nrfx_power_usb_evt_t event) {
+    ARG_UNUSED(event);
+    indicator_kick();
+}
+#endif
+
 static int cornix_indicator_init(void) {
     if (!device_is_ready(led_strip)) {
         LOG_ERR("LED strip is not ready");
@@ -1004,9 +1113,22 @@ static int cornix_indicator_init(void) {
     k_work_init_delayable(&indicator_work, indicator_work_handler);
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     k_work_init_delayable(&reconnect_recovery_work, reconnect_recovery_work_handler);
+    k_work_init_delayable(&soft_heal_work, soft_heal_work_handler);
 #endif
     state.initialized = true;
     atomic_set(&indicator_ready, 1);
+#if !IS_ENABLED(CONFIG_USB_DEVICE_STACK) && IS_ENABLED(CONFIG_NRFX_POWER)
+    static const nrfx_power_config_t power_cfg = {
+        .dcdcen = (DT_PROP(DT_INST(0, nordic_nrf5x_regulator), regulator_initial_mode) ==
+                   NRF5X_REG_MODE_DCDC),
+    };
+    static const nrfx_power_usbevt_config_t usbevt_cfg = {
+        .handler = indicator_vbus_event_handler,
+    };
+    (void)nrfx_power_init(&power_cfg);
+    nrfx_power_usbevt_init(&usbevt_cfg);
+    nrfx_power_usbevt_enable();
+#endif
     k_work_schedule_for_queue(zmk_workqueue_lowprio_work_q(), &indicator_work, K_MSEC(100));
     return 0;
 }

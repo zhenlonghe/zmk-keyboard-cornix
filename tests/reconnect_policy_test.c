@@ -68,9 +68,6 @@ static void test_expiry_recovers_only_once(void) {
 }
 
 static void test_stale_activity_keeps_pending_recovery(void) {
-    /* The indicator loop keeps polling update() while a recovery waits; the
-     * activity window lapsing during the delay must not cancel the timer.
-     */
     struct cornix_reconnect_policy policy = {0};
     cornix_reconnect_policy_update(&policy, INPUTS(.host_connected = true, .peer_connected = true,
                                                    .recent_activity = true));
@@ -80,9 +77,6 @@ static void test_stale_activity_keeps_pending_recovery(void) {
 }
 
 static void test_expiry_ignores_stale_activity(void) {
-    /* Activity gates scheduling only: a recovery scheduled while the user was
-     * active must still fire when the delay outlives the activity window.
-     */
     struct cornix_reconnect_policy policy = {0};
     cornix_reconnect_policy_update(&policy, INPUTS(.host_connected = true, .peer_connected = true,
                                                    .recent_activity = true));
@@ -124,6 +118,75 @@ static void test_usb_active_blocks_expiry(void) {
     assert(!policy.pending);
 }
 
+static void test_soft_heal_single_link_kicks_only_broken_side_and_caps_at_three(void) {
+    struct cornix_soft_heal_policy heal = {0};
+    uint8_t host_attempt = 0;
+
+    /* Host stays connected; only split peer drops while user is typing. */
+    const struct cornix_reconnect_inputs *peer_down =
+        INPUTS(.host_connected = true, .peer_connected = false, .recent_activity = true);
+
+    assert(cornix_soft_heal_delay_ms(&heal, peer_down) == 5000);
+    assert(cornix_soft_heal_update(&heal, peer_down) == CORNIX_RECONNECT_SCHEDULE);
+    assert(cornix_soft_heal_expired(&heal, peer_down, &host_attempt) ==
+           CORNIX_SOFT_HEAL_TARGET_PEER);
+    assert(host_attempt == 0);
+
+    /* Attempts 2 and 3 use 10 s spacing, then stop quietly. */
+    assert(cornix_soft_heal_delay_ms(&heal, peer_down) == 10000);
+    assert(cornix_soft_heal_update(&heal, peer_down) == CORNIX_RECONNECT_SCHEDULE);
+    assert(cornix_soft_heal_expired(&heal, peer_down, &host_attempt) ==
+           CORNIX_SOFT_HEAL_TARGET_PEER);
+
+    assert(cornix_soft_heal_update(&heal, peer_down) == CORNIX_RECONNECT_SCHEDULE);
+    assert(cornix_soft_heal_expired(&heal, peer_down, &host_attempt) ==
+           CORNIX_SOFT_HEAL_TARGET_PEER);
+
+    /* Capped after 3 kicks while continuously active. */
+    assert(cornix_soft_heal_update(&heal, peer_down) == CORNIX_RECONNECT_NONE);
+
+    /* Going idle and coming back grants one fresh lossless kick. */
+    assert(cornix_soft_heal_update(&heal, INPUTS(.host_connected = true)) ==
+           CORNIX_RECONNECT_NONE);
+    assert(cornix_soft_heal_update(&heal, peer_down) == CORNIX_RECONNECT_SCHEDULE);
+    assert(cornix_soft_heal_expired(&heal, peer_down, &host_attempt) ==
+           CORNIX_SOFT_HEAL_TARGET_PEER);
+}
+
+static void test_soft_heal_usb_suppresses_host_kick_but_heals_peer(void) {
+    struct cornix_soft_heal_policy heal = {0};
+    uint8_t host_attempt = 99;
+
+    const struct cornix_reconnect_inputs *usb_no_peer =
+        INPUTS(.usb_active = true, .peer_connected = false, .recent_activity = true);
+
+    assert(cornix_soft_heal_update(&heal, usb_no_peer) == CORNIX_RECONNECT_SCHEDULE);
+    assert(cornix_soft_heal_expired(&heal, usb_no_peer, &host_attempt) ==
+           CORNIX_SOFT_HEAL_TARGET_PEER);
+    assert(host_attempt == 0);
+}
+
+static void test_soft_heal_host_escalates_attempts_and_cancels_on_reconnect(void) {
+    struct cornix_soft_heal_policy heal = {0};
+    uint8_t host_attempt = 0;
+
+    const struct cornix_reconnect_inputs *host_down =
+        INPUTS(.host_connected = false, .peer_connected = true, .recent_activity = true);
+
+    assert(cornix_soft_heal_update(&heal, host_down) == CORNIX_RECONNECT_SCHEDULE);
+    assert(cornix_soft_heal_expired(&heal, host_down, &host_attempt) ==
+           CORNIX_SOFT_HEAL_TARGET_HOST);
+    assert(host_attempt == 1);
+
+    assert(cornix_soft_heal_update(&heal, host_down) == CORNIX_RECONNECT_SCHEDULE);
+    /* Host reconnects before kick #2 fires -> cancels timer and resets counter. */
+    assert(cornix_soft_heal_update(&heal, INPUTS(.host_connected = true,
+                                                 .peer_connected = true,
+                                                 .recent_activity = true)) ==
+           CORNIX_RECONNECT_CANCEL);
+    assert(heal.host_kicks == 0);
+}
+
 int main(void) {
     test_startup_does_not_schedule();
     test_single_link_loss_uses_native_reconnect();
@@ -136,6 +199,9 @@ int main(void) {
     test_sleep_cancels_recovery();
     test_usb_active_does_not_schedule();
     test_usb_active_blocks_expiry();
+    test_soft_heal_single_link_kicks_only_broken_side_and_caps_at_three();
+    test_soft_heal_usb_suppresses_host_kick_but_heals_peer();
+    test_soft_heal_host_escalates_attempts_and_cancels_on_reconnect();
     puts("reconnect policy tests passed");
     return 0;
 }

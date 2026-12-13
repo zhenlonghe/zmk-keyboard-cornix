@@ -28,17 +28,35 @@ CONFIG_BT_CTLR_PHY_2M=n
 # stutter ever returns, drop back to 0 to re-run the diagnosis before
 # blaming the host link / RF environment.
 #
-# Interval raised from the 7.5 ms default to 11.25 ms (9 x 1.25 ms): as BLE
-# central the left half cannot skip split connection events, so at 7.5 ms it
-# ran ~133 +8 dBm events/s — the bulk of its awake-idle current. 11.25 ms cuts
-# that by a third for +1.9 ms average / +3.75 ms worst-case latency on
-# right-half keys only. Latency drops 5 -> 3 so the peripheral's forced sync
-# stays at (3+1) x 11.25 = 45 ms, i.e. the RC-drift budget found above and the
-# right half's idle current are unchanged. These are static: changing them at
-# runtime (cornix_split_params.c, since removed) caused split disconnects.
-CONFIG_ZMK_SPLIT_BLE_PREF_INT=9
-CONFIG_ZMK_SPLIT_BLE_PREF_LATENCY=3
+# Interval raised from the 7.5 ms default to 13.75 ms (11 x 1.25 ms) with
+# latency 2: as BLE central the left half cannot skip split connection events,
+# so 7.5 ms (~133 events/s) and 11.25 ms (~89 events/s) dominated its awake
+# current. 13.75 ms / latency 2 keeps the right half's forced sync at
+# (2 + 1) x 13.75 = 41.25 ms (inside the ~45 ms RC-drift budget above) while
+# breaking the 3:1 harmonic lock that 11.25 ms / latency 3 (45.0 ms = 36 units)
+# had against macOS BLE HID's 15.0 ms (12 units): gcd(33, 12) = 3 slips phase
+# by 3.75 ms per wake instead of colliding on consecutive listening windows.
+#
+# After 30 s of inactivity (ZMK_ACTIVITY_IDLE), cornix_link_power.c stretches
+# the split link to 43.75 ms / latency 0 (35 units, gcd(35, 12) = 1, ~22.9
+# events/s) via a mandatory two-step transition (drop latency -> 0 first, then
+# change interval while the right half listens on 6/6 events) so the anchor
+# switch cannot desync or hit Zephyr 4.1's instant_latency > 0 underflow.
+CONFIG_ZMK_SPLIT_BLE_PREF_INT=11
+CONFIG_ZMK_SPLIT_BLE_PREF_LATENCY=2
 CONFIG_BT_PERIPHERAL_PREF_LATENCY=10
+
+# Split-link-only RSSI-driven TX power (-4 / 0 / +4 / +8 dBm) in
+# cornix_link_power.c + cornix_ll_health.c. Host links (unknown peer TX power),
+# advertising, scanning, fresh links, and cornix_right stay fixed at +8 dBm
+# (Kconfig.defconfig) so path loss on the split link is symmetric and calibrated.
+CONFIG_BT_CTLR_CONN_RSSI=y
+CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL=y
+
+# cornix_link_power.c issues synchronous HCI commands on ZMK's low-priority
+# workqueue alongside cornix_indicator.c; give the 768 B default stack
+# headroom under CONFIG_HW_STACK_PROTECTION=y.
+CONFIG_ZMK_LOW_PRIORITY_THREAD_STACK_SIZE=1536
 
 # 电池电量报告间隔由 cornix_indicator.conf 的 CONFIG_ZMK_BATTERY_REPORT_INTERVAL 决定
 
@@ -60,6 +78,12 @@ CONFIG_ZMK_HID_REPORT_TYPE_NKRO=n
 # 5 host profiles + 1 split peripheral
 CONFIG_BT_MAX_CONN=6
 CONFIG_BT_MAX_PAIRED=6
+
+# Headroom for concurrent two-hand rollover, encoder bursts, and split GATT +
+# host HID traffic (~1 KB of ~190 KB free RAM; stock default 3 is shared across
+# all connections and queues fast rollover reports behind link packets).
+CONFIG_BT_BUF_ACL_TX_COUNT=8
+CONFIG_BT_L2CAP_TX_BUF_COUNT=8
 
 # Battery-level proxy/fetching (right half's battery over the host BAS, read by
 # tools/cornix-battery.swift) is defaulted on in Kconfig.defconfig.

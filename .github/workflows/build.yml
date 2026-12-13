@@ -22,14 +22,17 @@ on:
       - ".github/workflows/build.yml"
 
 jobs:
-  # Pure-C logic compiled and run on the host: the reconnect policy and the
-  # battery SoC curve.
+  # Pure-C logic compiled and run on the host: reconnect policy, battery SoC
+  # curve, two-step split connection parameter policy, and dynamic TX power.
   host-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: cc -Wall -Wextra -Werror -I. -o /tmp/policy_test tests/reconnect_policy_test.c && /tmp/policy_test
       - run: cc -Wall -Wextra -Werror -I. -o /tmp/battery_curve_test tests/battery_curve_test.c && /tmp/battery_curve_test
+      - run: cc -Wall -Wextra -Werror -I. -o /tmp/split_params_policy_test tests/split_params_policy_test.c && /tmp/split_params_policy_test
+      - run: cc -Wall -Wextra -Werror -I. -o /tmp/tx_power_policy_test tests/tx_power_policy_test.c && /tmp/tx_power_policy_test
+      - run: cc -Wall -Wextra -Werror -I. -o /tmp/cornix_debounce_test tests/cornix_debounce_test.c && /tmp/cornix_debounce_test
 
   # draw/cornix_keymap.{svg,drawio.xml} are generated from the keymap and
   # embedded in the READMEs, and the generator also rewrites the box-drawn

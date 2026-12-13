@@ -17,6 +17,8 @@
 /* Short commit hash, stamped into crash-log records (cornix_recovery.c). */
 const uint32_t cornix_fw_git_hash = CORNIX_GIT_HASH;
 
+const char *cornix_fw_rev_str(void) { return CORNIX_FW_REV; }
+
 #if IS_ENABLED(CONFIG_BT_DIS_FW_REV) && IS_ENABLED(CONFIG_BT_DIS_SETTINGS) &&                     \
     IS_ENABLED(CONFIG_SETTINGS_RUNTIME)
 /*

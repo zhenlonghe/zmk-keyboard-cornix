@@ -6,14 +6,15 @@ Community ZMK firmware for the Cornix split ergonomic keyboard, with full split-
 
 ## Features
 
-- **Full 50-key layout** (`LAYOUT_50`) — 5 layers (Base / Number / Symbol / Nav / FN), home-row mods, and layer-taps.
+- **Full 50-key layout** (`LAYOUT_50`) — 5 layers (Base / Number / Symbol / Nav / FN), home-row mods, layer-taps, and zero-latency (`0 ms`) eager key debounce with post-release refractory chatter protection.
 - **EC11 rotary encoder** support (volume / brightness on the base layer).
 - **No-SoftDevice flash layout** — flash `zmk.uf2` directly, no SoftDevice restore needed (since v2.3).
 - **Multiple dongle options** via the `cornix_dongle_adapter` shield, plus an example display shield.
 - **Zephyr 4.1 + LVGL 9** toolchain (since v2.7).
 - **RGB LED indicator shield** (`cornix_indicator`) for battery / connection status (auto-dims and power-gates the LEDs; small extra power draw).
+- **Balanced left/right battery life** (`cornix_left`) — phase-desynchronized split timing (`13.75 ms / latency 2`) stretches to `43.75 ms / latency 0` after 30s idle via a disconnect-safe two-step transition, paired with split-link-only dynamic TX power (`-4` to `+8 dBm`, 250 ms blackout/fade guard).
 - **Reliability & recovery** (see below):
-  - BLE dual-disconnect recovery fallback — re-initializes a stuck left/right + host link after 30s, gated on key activity at the moment of the drop.
+  - Two-stage BLE self-healing — lossless single/dual-link scan & advertising soft-kicks at 5s / 15s / 25s, backed by a 30s dual-disconnect cold-reboot fallback, gated on recent key activity.
   - Firmware-halt self-recovery — fatal errors cold-reboot instead of halting, backed by a 30s hardware watchdog and crash-loop guard.
   - Soft-off combo with single-key wake — press a cross-half combo to power down, press each half's encoder to wake.
 - **Combos**: copy / paste on the base layer, plus the soft-off combo.
@@ -114,9 +115,10 @@ you have two solutions
 
 These features harden the wireless experience against rare BLE stalls and firmware halts. Design notes live under `docs/superpowers/specs/`.
 
-- **BLE dual-disconnect fallback** — when both the left↔right split link and the left↔host link drop at the same time and ZMK's native reconnect does not recover in time, the left half performs a single cold reboot after a 30s delay to re-init the BLE controller. It arms only after both links were connected, cancels the moment either link returns, and requires key activity within the 60s before the drop (an idle drop stays armed and schedules on the next left-half key press). It never fires under USB or during sleep.
+- **Two-stage BLE self-healing** — Stage 1 performs lossless soft-kicks at 5s, 15s, and 25s when either the split link or the host link drops while the user is active (restarting stuck split passive scanning or stuck host advertising without dropping the healthy link or rebooting; capped at 3 attempts so an intentionally powered-off half rests quietly). Stage 2 keeps the 30s cold-reboot fallback when both links drop simultaneously and native reconnect + soft-kicks still haven't recovered; it arms only after both links were connected, cancels as soon as either link returns, and never fires under USB or during sleep.
 - **Firmware-halt self-recovery** — Zephyr's default fatal handler halts forever; this project overrides it to `LOG_PANIC()` + cold reboot. A 30s nRF52840 hardware watchdog (fed by the indicator work loop) also catches deadlocks and interrupt storms that never reach the fatal path. Fatal, watchdog, and CPU-lockup recoveries share a retained crash counter: three consecutive failures enter the bootloader instead of restarting forever (a crash too early to reach that check powers off on the fourth), while 60s of stable runtime clears the counter. These layers apply to both halves.
 - **Soft-off with single-key wake** — a cross-half combo (base layer) powers both halves down into System OFF; pressing each half's encoder brings it back (the encoder switch sits alone on its matrix column and is stiff, so it is hard to wake by accident). With the indicator shield, each half confirms with a white double-blink right before cutting power — a half that doesn't blink didn't receive the off command. Wake columns deliberately avoid the combo columns so a still-held combo key cannot immediately re-wake the board. Note: soft-off/combo is split-direct only for now — the dongle build does not yet define it.
+- **Central awake-idle link power scaling** (`cornix_left`) — as BLE central, the left half cannot skip split connection events via peripheral latency. Typing runs at `13.75 ms / latency 2` (`41.25 ms` forced sync for RC-LFCLK drift, offset from 15 ms host HID intervals to avoid harmonic collisions); after 30s idle, `cornix_link_power.c` stretches the split link to `43.75 ms / latency 0` using a two-step update (dropping latency to `0` first so the right half listens on 6/6 events before the interval shifts, with a 1s watchdog and persistent backoff retries so updates never stall) and modulates split-link TX power across `-4 / 0 / +4 / +8 dBm` (250 ms Link-Layer packet-freshness & stall guard, keeping host links, advertising, scanning, and `cornix_right` at `+8 dBm`).
 
 
 ### RGB status indicator
@@ -164,6 +166,7 @@ cornix-battery            # left 55%  right 68%
 cornix-battery --json     # {"left":55,"right":68}
 cornix-battery --fw       # left 55%  right 68%  fw v3.0.1-2-gabc1234 (left half's build)
 cornix-battery --crashes  # left half's crash log (see below)
+cornix-battery --diag     # dual-half mV/%, fw parity, live split/host RSSI & TX power, both crash logs
 ```
 
 `--name` matches the device name (default `Cornix`). `--timeout` sets how many seconds to wait (default 5). The first run asks for Bluetooth access for your terminal.
