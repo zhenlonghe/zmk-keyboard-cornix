@@ -7,7 +7,7 @@ Cornix 分体式人体工学键盘的社区 ZMK 固件，提供完整的分体�
 ## 功能特性
 
 - **50 键完整布局**（`LAYOUT_50`），5 个层（Base / Number / Symbol / Nav / FN），支持 home-row mods、layer-tap，以及 `0 ms` 零延迟按下触发 + 释放后死区防回弹双击的按键去抖。
-- **EC11 旋钮编码器** 支持（基础层为音量 / 亮度）。
+- **EC11 旋钮编码器** 支持（基础层左旋钮音量，右旋钮外接显示器亮度）。
 - **无 SoftDevice 闪存布局** —— 可直接刷入 `zmk.uf2`，无需恢复 SoftDevice（自 v2.3）。
 - **多种适配器方案**，通过 `cornix_dongle_adapter` 扩展板，并附带示例显示扩展板。
 - **Zephyr 4.1 + LVGL 9** 工具链（自 v2.7）。

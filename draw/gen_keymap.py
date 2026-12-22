@@ -95,7 +95,7 @@ NOTES = [
     dict(lines=["Soft-off 41 + 46 同按", "两半区一起关机；按各半旋钮唤醒"],
          x=X0 + 190, y=Y0 + 275, w=220, h=36, color="#e74c3c", align="center",
          arrows=[(41, (0.2, 0), (0.5, 1)), (46, (0.8, 0), (0.5, 1))]),
-    dict(lines=["Encoders 左: 音量  右: 亮度", "FN 层左旋钮: 切换 Herdr workspace"],
+    dict(lines=["Encoders 左: 音量  右: 外接屏亮度 (⌃Bri)", "FN 层左旋钮: 切换 Herdr workspace"],
          x=X0 + 200, y=Y0 - 78, w=180, h=32, color="#3399FF", align="center", arrows=[]),
 ]
 LAYER_NOTES = {  # by display-name

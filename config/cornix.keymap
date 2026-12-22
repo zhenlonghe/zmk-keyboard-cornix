@@ -156,7 +156,7 @@
             >;
             sensor-bindings = <
                 &inc_dec_kp C_VOL_UP C_VOL_DN
-                &inc_dec_kp C_BRI_UP C_BRI_DN
+                &inc_dec_kp LC(C_BRI_UP) LC(C_BRI_DN)
             >;
         };
 

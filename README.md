@@ -7,7 +7,7 @@ Community ZMK firmware for the Cornix split ergonomic keyboard, with full split-
 ## Features
 
 - **Full 50-key layout** (`LAYOUT_50`) — 5 layers (Base / Number / Symbol / Nav / FN), home-row mods, layer-taps, and zero-latency (`0 ms`) eager key debounce with post-release refractory chatter protection.
-- **EC11 rotary encoder** support (volume / brightness on the base layer).
+- **EC11 rotary encoder** support (base layer: left = volume, right = external-display brightness via ⌃ + brightness).
 - **No-SoftDevice flash layout** — flash `zmk.uf2` directly, no SoftDevice restore needed (since v2.3).
 - **Multiple dongle options** via the `cornix_dongle_adapter` shield, plus an example display shield.
 - **Zephyr 4.1 + LVGL 9** toolchain (since v2.7).
