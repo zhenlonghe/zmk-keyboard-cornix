@@ -84,6 +84,16 @@ static void test_rejection_or_timeout_keeps_retrying_with_capped_backoff(void) {
     assert(next.interval == 35 && next.latency == 0);
 }
 
+static void test_only_typing_params_count_as_central_active(void) {
+    assert(cornix_split_params_central_active(CFG.active));
+    assert(!cornix_split_params_central_active(CFG.idle));
+    /* Step 1 of going idle, and the dongle's constant 7.5 ms / latency 5. */
+    assert(!cornix_split_params_central_active(
+        (struct cornix_split_params){.interval = 11, .latency = 0}));
+    assert(!cornix_split_params_central_active(
+        (struct cornix_split_params){.interval = 6, .latency = 5}));
+}
+
 int main(void) {
     test_settled_states_are_noop();
     test_active_to_idle_uses_two_steps();
@@ -91,6 +101,7 @@ int main(void) {
     test_typing_mid_step1_restores_latency();
     test_invariant_holds_for_any_nonzero_latency_interval_change();
     test_rejection_or_timeout_keeps_retrying_with_capped_backoff();
+    test_only_typing_params_count_as_central_active();
     puts("split params policy tests passed");
     return 0;
 }

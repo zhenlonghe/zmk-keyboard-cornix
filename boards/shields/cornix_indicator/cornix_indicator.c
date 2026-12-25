@@ -41,6 +41,7 @@
 #include "../../jzf/cornix/battery_curve.h"
 #include "cornix_recovery.h"
 #include "reconnect_policy.h"
+#include "split_params_policy.h"
 
 #if IS_ENABLED(CONFIG_ZMK_USB)
 #include <zmk/events/usb_conn_state_changed.h>
@@ -58,6 +59,7 @@
 #include <zephyr/bluetooth/hci_types.h>
 #include <zmk/split/transport/central.h>
 #else
+#include <zephyr/bluetooth/conn.h>
 #include <zmk/split/bluetooth/peripheral.h>
 #endif
 
@@ -248,6 +250,48 @@ extern struct k_work update_advertising_work;
 /* Guarded by state_mutex; see the zmk_usb_conn_state_changed handler. */
 static bool usb_hid_was_ready;
 #endif
+#endif
+
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+#define ADV_RETRY_MS 30000
+extern const struct zmk_listener zmk_listener_activity;
+extern struct k_work advertising_work; /* ZMK's split/bluetooth/peripheral.c */
+static int64_t last_adv_retry;
+
+static void find_active_central_cb(struct bt_conn *conn, void *data) {
+    struct bt_conn_info info;
+
+    if (bt_conn_get_info(conn, &info) != 0 || info.state != BT_CONN_STATE_CONNECTED) {
+        return;
+    }
+    if (cornix_split_params_central_active((struct cornix_split_params){
+            .interval = info.le.interval, .latency = info.le.latency})) {
+        *(bool *)data = true;
+    }
+}
+
+/* ZMK's sleep timer only counts this half's own keys. After 20 min of typing on
+ * the left half alone this one powered off, which lost the next right-hand key
+ * and left the left half scanning for it at 50% duty; count the central's
+ * activity too. Call without state_mutex held: activity_state_changed comes
+ * back into indicator_listener.
+ *
+ * While unlinked, also resubmit advertising: ZMK never retries a failed
+ * bt_le_adv_start(). It returns -EALREADY when advertising is already up. */
+static void peripheral_link_upkeep(bool connected, int64_t now) {
+    if (connected) {
+        bool central_active = false;
+
+        last_adv_retry = now;
+        bt_conn_foreach(BT_CONN_TYPE_LE, find_active_central_cb, &central_active);
+        if (central_active) {
+            zmk_listener_activity.callback(NULL);
+        }
+    } else if (now - last_adv_retry >= ADV_RETRY_MS) {
+        last_adv_retry = now;
+        k_work_submit(&advertising_work);
+    }
+}
 #endif
 
 static bool color_equal(struct color a, struct color b) {
@@ -901,6 +945,12 @@ static void indicator_work_handler(struct k_work *work) {
          * indicator_listener). Transitions IDLE -> ACTIVE so ZMK's battery.c
          * samples on the low-prio queue while our !ACTIVE guard avoids racing. */
         zmk_listener_activity.callback(NULL);
+    }
+#endif
+
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    if (!sleeping) {
+        peripheral_link_upkeep(read_peer_connected(), now);
     }
 #endif
 

@@ -14,6 +14,14 @@ struct cornix_split_params_config {
     struct cornix_split_params idle;
 };
 
+/*
+ * cornix_left's typing-time split parameters. Must equal
+ * CONFIG_ZMK_SPLIT_BLE_PREF_INT / _LATENCY in cornix_left_defconfig
+ * (cornix_link_power.c asserts it).
+ */
+#define CORNIX_SPLIT_ACTIVE_INTERVAL 11U
+#define CORNIX_SPLIT_ACTIVE_LATENCY 2U
+
 #define CORNIX_SPLIT_RETRY_BASE_MS 250U
 #define CORNIX_SPLIT_RETRY_MAX_ACTIVE_MS 1000U
 #define CORNIX_SPLIT_RETRY_MAX_IDLE_MS 4000U
@@ -58,6 +66,16 @@ static inline bool cornix_split_params_next(const struct cornix_split_params_con
 
     *out_next = target;
     return true;
+}
+
+/*
+ * Peripheral side: is cornix_left in active use? The link runs exactly the
+ * typing parameters then, and latency 0 once the left half goes idle. The
+ * dongle holds 6 / 5 forever, so it must not match (the half would never sleep).
+ */
+static inline bool cornix_split_params_central_active(struct cornix_split_params cur) {
+    return cur.interval == CORNIX_SPLIT_ACTIVE_INTERVAL &&
+           cur.latency == CORNIX_SPLIT_ACTIVE_LATENCY;
 }
 
 /*

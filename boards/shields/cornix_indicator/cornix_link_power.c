@@ -83,6 +83,9 @@ BUILD_ASSERT(IS_ENABLED(CONFIG_BT_CTLR_CONN_RSSI) &&
                  IS_ENABLED(CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL) &&
                  IS_ENABLED(CONFIG_BT_LL_SW_SPLIT),
              "cornix_left expects ll_sw_split with per-connection RSSI and dynamic TX power");
+BUILD_ASSERT(CONFIG_ZMK_SPLIT_BLE_PREF_INT == CORNIX_SPLIT_ACTIVE_INTERVAL &&
+                 CONFIG_ZMK_SPLIT_BLE_PREF_LATENCY == CORNIX_SPLIT_ACTIVE_LATENCY,
+             "update CORNIX_SPLIT_ACTIVE_* in split_params_policy.h with the split preferences");
 #endif
 
 static const struct cornix_split_params_config SPLIT_CFG = {
