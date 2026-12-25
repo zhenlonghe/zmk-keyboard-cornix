@@ -165,22 +165,24 @@ cornix --json    # 同上，JSON 格式
 ```
 
 ```
-固件  v4.0-2-gfe0d803  ✓ 两侧一致
-左半   92%  4133 mV          运行 11m13s
-右半   95%  4159 mV  充电中  运行 10m35s
-分体  打字 13.75 ms / lat 2  RSSI -68 dBm  TX +8 dBm  断连 1  自愈 1
-主机  BLE 0  15 ms / lat 22  RSSI -61 dBm  自愈 0
-崩溃  无
+Firmware  v4.1  (match)
+Left      92%     4133 mV   up 11m13s
+Right     95%     4159 mV   up 10m35s  charging
+Host      BLE 0   15 ms     lat 22  RSSI -61 dBm   recoveries 0
+Split     active  13.75 ms  lat 2   RSSI -68 dBm   recoveries 1  drops 1  TX +8 dBm
+Crashes   none
 ```
+
+`Host` 是左半到 Mac 的链路，`Split` 是左半到右半的链路。
 
 右半数据来自左半经分体链路拉取的快照；快照过期时 `cornix` 会最多等 3 秒拿新数据。`--name` 按设备名匹配（默认 `Cornix`），`--timeout` 为等待秒数（默认 8）。首次运行会请求终端的蓝牙权限。
 
 **崩溃日志。** 每次恢复重启（fatal 错误、看门狗、CPU lockup）都会在该半的专用 flash 页追加一条记录，刷新固件不会清掉，最多保留 128 条（写满后在下一次崩溃时清空重写）。`cornix` 列出两半最近的记录（左半最多 15 条，右半最多 6 条）：
 
 ```
-崩溃  左 2 次  右 0 次
-  左 #1 fatal  KERNEL_OOPS  pc=0x0001a2b4 lr=0x0001a1f9  fw 87bfb241  连续第 1 次
-  左 #2 watchdog  reset_cause=0x00000010  fw 87bfb241  连续第 1 次
+Crashes   left 2  right 0
+  left  #1 fatal  KERNEL_OOPS  pc=0x0001a2b4 lr=0x0001a1f9  fw 87bfb241  streak 1
+  left  #2 watchdog  reset_cause=0x00000010  fw 87bfb241  streak 1
 ```
 
 `fw` 是该固件的 commit。要把 `pc`/`lr` 换算成源码行，在本地编译那个 commit 后执行：

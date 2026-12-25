@@ -40,21 +40,21 @@ func fail(_ message: String) -> Never {
 func parseOptions() -> Options {
     var opts = Options()
     var args = CommandLine.arguments.dropFirst()
-    let usage = "用法：cornix [--json] [--name Cornix] [--timeout 8]"
+    let usage = "Usage: cornix [--json] [--name Cornix] [--timeout 8]"
     while let arg = args.popFirst() {
         switch arg {
         case "--json", "-j": opts.json = true
         case "--name", "-n":
-            guard let n = args.popFirst() else { fail("--name 需要参数") }
+            guard let n = args.popFirst() else { fail("--name needs a value") }
             opts.name = n
         case "--timeout", "-t":
-            guard let s = args.popFirst(), let t = Double(s), t > 0 else { fail("--timeout 需要正数秒") }
+            guard let s = args.popFirst(), let t = Double(s), t > 0 else { fail("--timeout needs a positive number of seconds") }
             opts.timeout = t
         case "-h", "--help":
             print(usage)
             exit(0)
         default:
-            fail("未知参数 \(arg)\n\(usage)")
+            fail("Unknown option \(arg)\n\(usage)")
         }
     }
     return opts
@@ -87,7 +87,7 @@ struct CrashRecord {
         let detail = kind == "fatal"
             ? "\(reason ?? "?")  pc=\(hex(pc)) lr=\(hex(lr))"
             : "reset_cause=\(hex(resetCause))"
-        return "#\(index) \(kind)  \(detail)  fw \(fw)  连续第 \(streak) 次"
+        return "#\(index) \(kind)  \(detail)  fw \(fw)  streak \(streak)"
     }
 }
 
@@ -149,7 +149,7 @@ struct Report {
     init(_ data: Data) {
         let b = [UInt8](data)
         guard b.count >= diagHeaderLen, b[0] == 1 else {
-            fail("诊断数据格式不兼容（len=\(b.count), version=\(b.first ?? 0)），请同时更新固件和 cornix。")
+            fail("Unsupported diagnostic format (len=\(b.count), version=\(b.first ?? 0)). Update both the firmware and cornix.")
         }
         func u16(_ o: Int) -> Int { Int(b[o]) | Int(b[o + 1]) << 8 }
         func u32(_ o: Int) -> UInt32 { (0..<4).reduce(UInt32(0)) { $0 | UInt32(b[o + $1]) << (8 * $1) } }
@@ -220,53 +220,64 @@ func dbm(_ v: Int) -> String { v > 0 ? "+\(v) dBm" : "\(v) dBm" }
 
 func ms(_ v: Double) -> String { String(format: v == v.rounded() ? "%.0f ms" : "%.2f ms", v) }
 
-func halfLine(_ h: Half) -> String {
-    let mv = h.mv.map { "\($0) mV" } ?? "-- mV"
-    let chg = h.charging ? "充电中" : "      "
-    return "\(String(format: "%3d", h.pct))%  \(mv)  \(chg)  运行 \(duration(h.uptimeS))"
+func pad(_ s: String, _ width: Int) -> String { s.padding(toLength: max(width, s.count), withPad: " ", startingAt: 0) }
+
+// 各行共用同样的列宽，让两半与两条链路上下对齐。
+func row(_ label: String, _ c1: String, _ c2: String, _ rest: String) -> String {
+    "\(pad(label, 10))\(pad(c1, 8))\(pad(c2, 10))\(rest)"
+}
+
+func halfLine(_ label: String, _ h: Half) -> String {
+    row(label, "\(h.pct)%", h.mv.map { "\($0) mV" } ?? "-- mV",
+        "up \(duration(h.uptimeS))\(h.charging ? "  charging" : "")")
+}
+
+func linkLine(_ label: String, _ state: String, _ interval: Double, _ latency: Int, _ rssi: Int?, _ kicks: Int) -> String {
+    row(label, state, ms(interval),
+        "\(pad("lat \(latency)", 8))\(pad("RSSI \(rssi.map(dbm) ?? "--")", 15))recoveries \(kicks)")
 }
 
 func printText(_ r: Report) {
     if !r.rightSeen {
-        print("固件  左 \(r.left.fwRev)")
+        print("Firmware  left \(r.left.fwRev), right unknown")
     } else if r.fwMatch {
-        print("固件  \(r.left.fwRev)  ✓ 两侧一致")
+        print("Firmware  \(r.left.fwRev)  (match)")
     } else {
-        print("固件  ⚠ 两侧不一致  左 \(r.left.fwRev) (\(r.left.fwHash))  右 \(r.right.fwRev) (\(r.right.fwHash))")
+        print("Firmware  MISMATCH  left \(r.left.fwRev) (\(r.left.fwHash))  right \(r.right.fwRev) (\(r.right.fwHash))")
     }
 
-    print("左半  \(halfLine(r.left))")
+    print(halfLine("Left", r.left))
     if r.rightConnected && r.rightSvcMissing {
-        print("右半  已连接，但右半固件过旧，读不到状态")
+        print("Right     connected, firmware too old to report status")
     } else if r.rightConnected && r.rightSeen {
         var right = r.right
         right.uptimeS += r.rightAgeS
-        print("右半  \(halfLine(right))\(r.rightStale ? "  (数据 \(duration(r.rightAgeS)) 前)" : "")")
+        print("\(halfLine("Right", right))\(r.rightStale ? "  (\(duration(r.rightAgeS)) ago)" : "")")
     } else if r.rightConnected {
-        print("右半  已连接，状态同步中，稍后再试")
+        print("Right     connected, still syncing, try again shortly")
     } else if r.rightSeen {
-        print("右半  离线  (\(duration(r.rightAgeS)) 前：\(r.right.pct)%\(r.right.mv.map { " \($0) mV" } ?? ""))")
+        print("Right     offline  (\(duration(r.rightAgeS)) ago: \(r.right.pct)%\(r.right.mv.map { " \($0) mV" } ?? ""))")
     } else {
-        print("右半  离线")
+        print("Right     offline")
     }
 
+    // Host = 左半 ↔ 电脑，Split = 左半 ↔ 右半。
+    print(linkLine("Host", r.usbHid ? "USB" : "BLE \(r.hostProfile)", r.hostIntervalMs, r.hostLatency,
+                   r.hostRssi, r.hostKicks))
     if r.rightConnected {
-        let rssi = r.splitRssi.map(dbm) ?? "--"
-        print("分体  \(r.idle ? "空闲" : "打字") \(ms(r.splitIntervalMs)) / lat \(r.splitLatency)  RSSI \(rssi)  TX \(dbm(r.splitTx))  断连 \(r.splitDisconnects)  自愈 \(r.splitKicks)")
+        print(linkLine("Split", r.idle ? "idle" : "active", r.splitIntervalMs, r.splitLatency, r.splitRssi, r.splitKicks)
+            + "  drops \(r.splitDisconnects)  TX \(dbm(r.splitTx))")
     } else {
-        print("分体  未连接  断连 \(r.splitDisconnects)  自愈 \(r.splitKicks)")
+        print("Split     disconnected  recoveries \(r.splitKicks)  drops \(r.splitDisconnects)")
     }
-    let hostRssi = r.hostRssi.map(dbm) ?? "--"
-    let out = r.usbHid ? "USB" : "BLE \(r.hostProfile)"
-    print("主机  \(out)  \(ms(r.hostIntervalMs)) / lat \(r.hostLatency)  RSSI \(hostRssi)  自愈 \(r.hostKicks)")
 
     let rightTotal = r.rightSeen ? r.right.crashTotal : 0
     if r.left.crashTotal == 0 && rightTotal == 0 {
-        print("崩溃  无")
+        print("Crashes   none")
     } else {
-        print("崩溃  左 \(r.left.crashTotal) 次  右 \(r.rightSeen ? "\(rightTotal) 次" : "未知")")
-        r.left.crashes.forEach { print("  左 \($0.line)") }
-        if r.rightSeen { r.right.crashes.forEach { print("  右 \($0.line)") } }
+        print("Crashes   left \(r.left.crashTotal)  right \(r.rightSeen ? "\(rightTotal)" : "unknown")")
+        r.left.crashes.forEach { print("  left  \($0.line)") }
+        if r.rightSeen { r.right.crashes.forEach { print("  right \($0.line)") } }
     }
 }
 
@@ -313,21 +324,21 @@ final class Reader: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         super.init()
         central = CBCentralManager(delegate: self, queue: .main)
         DispatchQueue.main.asyncAfter(deadline: .now() + opts.timeout) {
-            fail("超时：\(opts.timeout)s 内没读到诊断数据。确认键盘已连接这台 Mac，且左半是 cornix_left 固件。")
+            fail("Timed out after \(opts.timeout)s. Check that the keyboard is connected to this Mac and the left half runs cornix_left firmware.")
         }
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         switch central.state {
         case .poweredOn: break
-        case .unauthorized: fail("没有蓝牙权限：系统设置 → 隐私与安全性 → 蓝牙，允许当前终端。")
+        case .unauthorized: fail("No Bluetooth permission. Allow your terminal in System Settings > Privacy & Security > Bluetooth.")
         case .unknown, .resetting: return
-        default: fail("蓝牙不可用（state=\(central.state.rawValue)）。")
+        default: fail("Bluetooth unavailable (state=\(central.state.rawValue)).")
         }
         let connected = central.retrieveConnectedPeripherals(withServices: [batteryServiceUUID])
         guard let p = connected.first(where: { ($0.name ?? "").localizedCaseInsensitiveContains(opts.name) }) else {
             let names = connected.compactMap(\.name).joined(separator: ", ")
-            fail("未找到已连接的 \"\(opts.name)\"。当前已连接的键盘类设备：\(names.isEmpty ? "无" : names)")
+            fail("No connected device matches \"\(opts.name)\". Connected devices: \(names.isEmpty ? "none" : names)")
         }
         peripheral = p
         p.delegate = self
@@ -339,12 +350,12 @@ final class Reader: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
-        fail("连接失败：\(error?.localizedDescription ?? "未知错误")")
+        fail("Connection failed: \(error?.localizedDescription ?? "unknown error")")
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
         guard let svc = p.services?.first(where: { $0.uuid == diagServiceUUID }) else {
-            fail("没有诊断服务：左半固件太旧，或不是 cornix_left 固件。")
+            fail("No diagnostic service: the left half firmware is too old or not cornix_left.")
         }
         p.discoverCharacteristics([diagReportUUID, crashLogUUID], for: svc)
     }
@@ -352,13 +363,13 @@ final class Reader: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor svc: CBService, error: Error?) {
         diagChar = svc.characteristics?.first { $0.uuid == diagReportUUID }
         crashChar = svc.characteristics?.first { $0.uuid == crashLogUUID }
-        guard let diagChar else { fail("左半固件太旧，没有诊断特征值，请刷入最新固件。") }
+        guard let diagChar else { fail("The left half firmware is too old. Flash the latest version.") }
         p.readValue(for: diagChar)
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         guard error == nil, let data = c.value else {
-            fail("读取失败：\(error?.localizedDescription ?? "空值")")
+            fail("Read failed: \(error?.localizedDescription ?? "empty value")")
         }
         if c.uuid == diagReportUUID {
             let r = Report(data)
@@ -380,7 +391,7 @@ final class Reader: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func finish() -> Never {
-        guard let report else { fail("没有诊断数据。") }
+        guard let report else { fail("No diagnostic data.") }
         opts.json ? printJSON(report) : printText(report)
         exit(0)
     }

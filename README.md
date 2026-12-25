@@ -168,22 +168,24 @@ cornix --json    # same, as JSON
 ```
 
 ```
-固件  v4.0-2-gfe0d803  ✓ 两侧一致
-左半   92%  4133 mV          运行 11m13s
-右半   95%  4159 mV  充电中  运行 10m35s
-分体  打字 13.75 ms / lat 2  RSSI -68 dBm  TX +8 dBm  断连 1  自愈 1
-主机  BLE 0  15 ms / lat 22  RSSI -61 dBm  自愈 0
-崩溃  无
+Firmware  v4.1  (match)
+Left      92%     4133 mV   up 11m13s
+Right     95%     4159 mV   up 10m35s  charging
+Host      BLE 0   15 ms     lat 22  RSSI -61 dBm   recoveries 0
+Split     active  13.75 ms  lat 2   RSSI -68 dBm   recoveries 1  drops 1  TX +8 dBm
+Crashes   none
 ```
+
+`Host` is the link from the left half to the Mac; `Split` is the link from the left half to the right half.
 
 The right half's numbers come from a snapshot the left half fetches over the split link; when it's stale, `cornix` waits up to 3 s for a fresh one. `--name` matches the device name (default `Cornix`), `--timeout` sets how many seconds to wait (default 8). The first run asks for Bluetooth access for your terminal.
 
 **Crash log.** Every recovery reboot (fatal error, watchdog, CPU lockup) appends a record to a dedicated flash page on that half; it survives firmware updates and keeps up to 128 entries (a full page wraps on the next crash). `cornix` lists the newest entries of both halves (up to 15 on the left, 6 on the right):
 
 ```
-崩溃  左 2 次  右 0 次
-  左 #1 fatal  KERNEL_OOPS  pc=0x0001a2b4 lr=0x0001a1f9  fw 87bfb241  连续第 1 次
-  左 #2 watchdog  reset_cause=0x00000010  fw 87bfb241  连续第 1 次
+Crashes   left 2  right 0
+  left  #1 fatal  KERNEL_OOPS  pc=0x0001a2b4 lr=0x0001a1f9  fw 87bfb241  streak 1
+  left  #2 watchdog  reset_cause=0x00000010  fw 87bfb241  streak 1
 ```
 
 `fw` is the build's commit. To turn `pc`/`lr` into a source line, build that commit locally and run:
