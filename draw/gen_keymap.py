@@ -99,8 +99,8 @@ NOTES = [
          x=X0 + 200, y=Y0 - 78, w=180, h=32, color="#3399FF", align="center", arrows=[]),
 ]
 LAYER_NOTES = {  # by display-name
-    "Number": ("BOOT = 进入 bootloader 刷固件", "#c0392b"),
-    "Symbol": ("BT 0–4 = 切换蓝牙配置；BOOT = bootloader", "#3399FF"),
+    "Number": ("BOOT = 长按 1s 进入 bootloader 刷固件", "#c0392b"),
+    "Symbol": ("BT 0–4 = 切换蓝牙配置；BOOT = 长按 1s 进入 bootloader", "#3399FF"),
     "Navigation": ("右手数字小键盘 (kp)；⌃⌘Q = 锁屏", "#a20025"),
     "Function": ("BT CLR / CLR 0–4 = 长按 1s 清除全部或单个蓝牙配对；OUT = 切换 USB/蓝牙输出\n"
                  "Herdr 键簇 (⌃⌥ 由 Herdr 接住)：1–6 = Agent 1–6；A = 跳到需关注的 Agent；P/N = 上/下一个 Agent\n"
@@ -206,6 +206,8 @@ def binding_to_key(tok, defines, layers):
         return Key("▽", "", "trans")
     if b == "bootloader":
         return Key("BOOT", "", "boot")
+    if b == "hold_boot":
+        return Key("BOOT", "hold 1s", "boot")
     if b == "sys_reset":
         return Key("RESET", "", "boot")
     if b == "bt":
@@ -310,6 +312,8 @@ def comment_label(tok):
         return f"{comment_key(args[1])}/{args[0].title()}"
     if b == "bootloader":
         return "Boot"
+    if b == "hold_boot":
+        return "Hold Boot"
     if b == "bt" and args[0] == "BT_SEL":
         return f"BT {args[1]}"
     if b == "hold_bt_clr":

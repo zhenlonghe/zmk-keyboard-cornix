@@ -44,6 +44,16 @@
             bindings = <&bt_clr_prof>, <&none>;
         };
 
+        // 长按 1 秒才进 bootloader（与 hold_bt 同款防误触）：Num 层左下角在 Base 层是 ⌃，
+        // 单击就进的话，误触一下这半键盘就失联。
+        hold_boot: hold_boot {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            flavor = "tap-preferred";
+            tapping-term-ms = <1000>;
+            bindings = <&bootloader>, <&none>;
+        };
+
         hml: home_row_mod_left {
             compatible = "zmk,behavior-hold-tap";
             #binding-cells = <2>;
@@ -177,8 +187,8 @@
                 //│                         │     ⌃Bri−      │                │                │       ␣        │      Vol-      │  │     │     │  │                │     PgDn    │    PgUp    │      .      │              │              │
                              &none           &kp LC(C_BRI_DN)      &none            &none          &kp SPACE       &kp C_VOL_DN      &none &none         &none         &kp PG_DN    &kp PG_UP      &kp DOT        &none          &none
                 //├─────────────────────────┼────────────────┼────────────────┼────────────────┼────────────────┼────────────────┤  ╰─────┴─────╯  ├────────────────┼─────────────┼────────────┼─────────────┼──────────────┼──────────────┤
-                //│           Boot          │                │                │                │                │                │                 │       ␣        │      ⌫      │     ⏎      │             │              │              │
-                          &bootloader             &none            &none            &none            &none            &none                            &kp SPACE        &kp BSPC    &kp ENTER       &none         &none          &none
+                //│        Hold Boot        │                │                │                │                │                │                 │       ␣        │      ⌫      │     ⏎      │             │              │              │
+                         &hold_boot 0 0           &none            &none            &none            &none            &none                            &kp SPACE        &kp BSPC    &kp ENTER       &none         &none          &none
                 //╰─────────────────────────┴────────────────┴────────────────┴────────────────┴────────────────┴────────────────╯                 ╰────────────────┴─────────────┴────────────┴─────────────┴──────────────┴──────────────╯
             >;
             sensor-bindings = <&encoder_none &encoder_none>;
@@ -197,8 +207,8 @@
                 //│                         │       `        │       }        │       ]        │       )        │       '        │  │     │     │  │       |        │      _      │     +      │      .      │      ?       │              │
                              &none              &kp GRAVE         &kp RBRC         &kp RBKT         &kp RPAR         &kp SQT         &none &none        &kp PIPE       &kp UNDER     &kp PLUS      &kp DOT      &kp QMARK        &none
                 //├─────────────────────────┼────────────────┼────────────────┼────────────────┼────────────────┼────────────────┤  ╰─────┴─────╯  ├────────────────┼─────────────┼────────────┼─────────────┼──────────────┼──────────────┤
-                //│           BT 0          │      BT 1      │      BT 2      │      BT 3      │      BT 4      │                │                 │                │             │            │             │              │     Boot     │
-                          &bt BT_SEL 0         &bt BT_SEL 1     &bt BT_SEL 2     &bt BT_SEL 3     &bt BT_SEL 4        &none                              &none           &none        &none         &none         &none       &bootloader
+                //│           BT 0          │      BT 1      │      BT 2      │      BT 3      │      BT 4      │                │                 │                │             │            │             │              │  Hold Boot   │
+                          &bt BT_SEL 0         &bt BT_SEL 1     &bt BT_SEL 2     &bt BT_SEL 3     &bt BT_SEL 4        &none                              &none           &none        &none         &none         &none      &hold_boot 0 0
                 //╰─────────────────────────┴────────────────┴────────────────┴────────────────┴────────────────┴────────────────╯                 ╰────────────────┴─────────────┴────────────┴─────────────┴──────────────┴──────────────╯
             >;
             sensor-bindings = <&encoder_none &encoder_none>;

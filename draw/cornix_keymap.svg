@@ -366,7 +366,8 @@
 </g>
 <g>
 <rect x="130.0" y="592.0" width="40" height="40" rx="5" fill="#c0392b" stroke="#7b1d12"/>
-<text x="150.0" y="615.6" font-size="10" fill="#ffffff" text-anchor="middle" font-weight="bold">BOOT</text>
+<text x="150.0" y="612.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">BOOT</text>
+<text x="150.0" y="625.0" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">hold 1s</text>
 </g>
 <g>
 <rect x="170.0" y="592.0" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
@@ -404,7 +405,7 @@
 <g>
 <rect x="670.0" y="592.0" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
 </g>
-<text x="122" y="704" font-size="10" fill="#c0392b"><tspan font-weight="bold">Number 层:</tspan> BOOT = 进入 bootloader 刷固件</text>
+<text x="122" y="704" font-size="10" fill="#c0392b"><tspan font-weight="bold">Number 层:</tspan> BOOT = 长按 1s 进入 bootloader 刷固件</text>
 <rect x="315.0" y="775" width="210" height="30" fill="#d80073" stroke="#A50040"/>
 <text x="420.0" y="795.0" font-size="15" fill="#ffffff" text-anchor="middle" font-weight="bold">Symbol</text>
 <g>
@@ -591,9 +592,10 @@
 </g>
 <g>
 <rect x="670.0" y="962.0" width="40" height="40" rx="5" fill="#c0392b" stroke="#7b1d12"/>
-<text x="690.0" y="985.6" font-size="10" fill="#ffffff" text-anchor="middle" font-weight="bold">BOOT</text>
+<text x="690.0" y="982.0" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">BOOT</text>
+<text x="690.0" y="995.0" font-size="7" fill="#ffffff" text-anchor="middle" font-weight="normal">hold 1s</text>
 </g>
-<text x="122" y="1074" font-size="10" fill="#3399FF"><tspan font-weight="bold">Symbol 层:</tspan> BT 0–4 = 切换蓝牙配置；BOOT = bootloader</text>
+<text x="122" y="1074" font-size="10" fill="#3399FF"><tspan font-weight="bold">Symbol 层:</tspan> BT 0–4 = 切换蓝牙配置；BOOT = 长按 1s 进入 bootloader</text>
 <rect x="315.0" y="1145" width="210" height="30" fill="#a20025" stroke="#6F0000"/>
 <text x="420.0" y="1165.0" font-size="15" fill="#ffffff" text-anchor="middle" font-weight="bold">Navigation</text>
 <g>
