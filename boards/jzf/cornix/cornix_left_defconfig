@@ -97,6 +97,12 @@ CONFIG_BT_MAX_PAIRED=6
 CONFIG_BT_BUF_ACL_TX_COUNT=8
 CONFIG_BT_L2CAP_TX_BUF_COUNT=8
 
+# ZMK queues key events with K_NO_WAIT and silently drops them when full (stock
+# depths 4 and 5); a dropped release is a stuck key. Size both for a whole half
+# (28 switches) changing at once: ~670 B of RAM.
+CONFIG_ZMK_KSCAN_EVENT_QUEUE_SIZE=28
+CONFIG_ZMK_SPLIT_BLE_CENTRAL_POSITION_QUEUE_SIZE=32
+
 # Battery-level proxy/fetching (right half's battery over the host BAS, read by
 # tools/cornix.swift) is defaulted on in Kconfig.defconfig.
 

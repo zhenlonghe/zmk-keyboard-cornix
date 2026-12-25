@@ -25,6 +25,15 @@ CONFIG_USB_DEVICE_STACK=n
 
 CONFIG_INPUT=y
 
+# Same key-event queue sizing as cornix_left_defconfig (stock depths 4 and 10);
+# the split queue also rides out short radio fades.
+CONFIG_ZMK_KSCAN_EVENT_QUEUE_SIZE=28
+CONFIG_ZMK_SPLIT_BLE_PERIPHERAL_POSITION_QUEUE_SIZE=32
+
+# The indicator loop (LED SPI, battery ADC) runs on this queue. The 768 B
+# default leaves only ~40 B in the static worst case.
+CONFIG_ZMK_LOW_PRIORITY_THREAD_STACK_SIZE=1024
+
 # Enter deep sleep after 20 minutes, matching the central: once it sleeps the
 # split link drops and a longer timeout only buys idle advertising.
 CONFIG_ZMK_SLEEP=y
