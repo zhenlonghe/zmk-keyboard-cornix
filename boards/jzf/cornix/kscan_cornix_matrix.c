@@ -226,7 +226,10 @@ static int kscan_cornix_read(const struct device *dev) {
     }
 
     if (continue_scan) {
-        data->scan_time += cfg->scan_period_ms;
+        /* If the work queue was blocked, skip the missed scans: replaying them
+         * back to back would squeeze the 8 + 6 ms debounce windows into about
+         * a millisecond and let release bounce through as a second press. */
+        data->scan_time = MAX(data->scan_time, k_uptime_get()) + cfg->scan_period_ms;
         k_work_reschedule(&data->work, K_TIMEOUT_ABS_MS(data->scan_time));
     } else {
         enable_matrix_irqs(dev);
