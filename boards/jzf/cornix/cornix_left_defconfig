@@ -46,6 +46,18 @@ CONFIG_ZMK_SPLIT_BLE_PREF_INT=11
 CONFIG_ZMK_SPLIT_BLE_PREF_LATENCY=2
 CONFIG_BT_PERIPHERAL_PREF_LATENCY=10
 
+# Never send the host a connection-parameter request. macOS 27 rejects it on
+# every connection ("Rejecting following parameters: min=6, max=12, lat=10") and
+# keeps its own 15 ms / latency 22, so it gained nothing. Worse, the rejection
+# leaves a stale collision state in Zephyr 4.1's controller: the next channel-map
+# update that overtakes an LL_PING_RSP makes the keyboard drop the link (0x24).
+# The Mac logged two such drops in 5 h on 2026-12-25 (reason 708, reconnect
+# within 1 s, RSSI -64 dBm). Reproduced with upstream's unit test, which passes
+# once no request is sent. Fixed upstream in zephyr 3e297898e5; only re-enable
+# after ZMK's Zephyr fork carries it. PREF_LATENCY above is still advertised to
+# hosts that read it.
+CONFIG_BT_GAP_AUTO_UPDATE_CONN_PARAMS=n
+
 # Split-link-only RSSI-driven TX power (-4 / 0 / +4 / +8 dBm) in
 # cornix_link_power.c + cornix_ll_health.c. Host links (unknown peer TX power),
 # advertising, scanning, fresh links, and cornix_right stay fixed at +8 dBm
