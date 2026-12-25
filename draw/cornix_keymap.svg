@@ -273,7 +273,7 @@
 </g>
 <g>
 <rect x="170.0" y="510.0" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
-<text x="190.0" y="533.6" font-size="10" fill="#AFB9C7" text-anchor="middle" font-weight="bold">Bri+</text>
+<text x="190.0" y="532.9" font-size="8" fill="#AFB9C7" text-anchor="middle" font-weight="bold">⌃Bri+</text>
 </g>
 <g>
 <rect x="210.0" y="500.0" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
@@ -321,7 +321,7 @@
 </g>
 <g>
 <rect x="170.0" y="552.0" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
-<text x="190.0" y="575.6" font-size="10" fill="#AFB9C7" text-anchor="middle" font-weight="bold">Bri−</text>
+<text x="190.0" y="574.9" font-size="8" fill="#AFB9C7" text-anchor="middle" font-weight="bold">⌃Bri−</text>
 </g>
 <g>
 <rect x="210.0" y="540.0" width="40" height="40" rx="5" fill="#383E47" stroke="#1e2228"/>
