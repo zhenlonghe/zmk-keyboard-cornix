@@ -25,6 +25,10 @@ Cornix 分体式人体工学键盘的社区 ZMK 固件，提供完整的分体�
 
 由 `python3 draw/gen_keymap.py` 从 `config/cornix.keymap` 生成，同时输出可在 draw.io 中编辑的 `draw/cornix_keymap.drawio.xml`，并重排键位文件里的框线键位注释表。修改键位后请重新运行；提交的图或注释表过期时 CI 会失败。
 
+指示灯含义如下（详见 [RGB 状态指示](#rgb-状态指示)）：
+
+![Cornix 指示灯示意图](draw/cornix_led_indicator.svg)
+
 ### Herdr / Agent 控制键（Codex Micro 风格）
 
 FN 层左手是一组 [Herdr](https://herdr.dev) 控制键，按一下就跳到某个 coding agent，效果类似 Codex Micro 的 Agent 键。固件只发 `⌃⌥` 组合键，动作全部由 Herdr 的 keybinding 完成，因此不增加固件代码、灯光通信和功耗。

@@ -25,6 +25,10 @@ Community ZMK firmware for the Cornix split ergonomic keyboard, with full split-
 
 Generated from `config/cornix.keymap` by `python3 draw/gen_keymap.py`, which also writes an editable `draw/cornix_keymap.drawio.xml` and re-aligns the box-drawn key tables in the keymap's comments. Re-run it after changing the keymap; CI fails if the committed diagram or tables are stale.
 
+What the status LEDs mean (image in Chinese; details in [RGB status indicator](#rgb-status-indicator)):
+
+![Cornix status LED guide](draw/cornix_led_indicator.svg)
+
 ### Herdr / agent control keys (Codex Micro style)
 
 The FN layer's left hand is a control cluster for [Herdr](https://herdr.dev), so one keystroke jumps to a coding agent the way the Codex Micro's agent keys do. The firmware only sends `⌃⌥` chords; Herdr's keybindings do the rest, so there is no extra firmware code, LED traffic or power cost.
