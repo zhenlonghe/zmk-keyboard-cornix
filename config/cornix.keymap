@@ -116,6 +116,8 @@
 
         copy {
             timeout-ms = <50>;
+            // 连续打字时不等 combo：否则 X/C/V 单按最多晚 50 ms，快速连打还会误触。
+            require-prior-idle-ms = <150>;
             key-positions = <26 27>;
             bindings = <&kp LG(C)>;
             layers = <BASE>;
@@ -123,6 +125,8 @@
 
         paste {
             timeout-ms = <50>;
+            // 连续打字时不等 combo：否则 X/C/V 单按最多晚 50 ms，快速连打还会误触。
+            require-prior-idle-ms = <150>;
             key-positions = <27 28>;
             bindings = <&kp LG(V)>;
             layers = <BASE>;
