@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Render the Cornix keymap as a draw.io diagram and an SVG.
+"""Render the Cornix keymap and status-LED guide as one SVG + draw.io diagram.
 
-Reads config/<keyboard>.keymap and boards/jzf/cornix/cornix-layouts.dtsi
-(physical key positions, including thumb-key rotation) and writes
+Reads config/<keyboard>.keymap and writes
 
+    draw/<keyboard>_keymap.svg          embedded in README.md / README_en.md
     draw/<keyboard>_keymap.drawio.xml   editable in draw.io / diagrams.net
-    draw/<keyboard>_keymap.svg          embedded in README.md / README_zh.md
 
 Only the Python standard library is used. Re-run after every keymap change:
 
@@ -16,53 +15,82 @@ keymap, so after a keymap change: edit the binding lines, run this, commit.
 
 CI (keymap-draw job in build.yml) fails if the committed outputs are stale.
 """
+import base64
 import html
 import math
 import re
+import struct
 import sys
 import unicodedata
+import urllib.parse
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KEYBOARD = sys.argv[1] if len(sys.argv) > 1 else "cornix"
 KEYMAP = ROOT / "config" / f"{KEYBOARD}.keymap"
-LAYOUT = ROOT / "boards/jzf/cornix/cornix-layouts.dtsi"
 OUT_DRAWIO = ROOT / "draw" / f"{KEYBOARD}_keymap.drawio.xml"
 OUT_SVG = ROOT / "draw" / f"{KEYBOARD}_keymap.svg"
 
-# ---------------------------------------------------------------- geometry --
-S = 0.4  # physical-layout units (100 = 1u) -> px
-KEY = 40
-X0, Y0 = 130, 80
-BLOCK_PITCH = 370
-LEFT_HALF_MAX_X = 700  # physical x; keys left of this belong to the left half
+# ------------------------------------------------------------------- style --
+FONT = "-apple-system, 'SF Pro Text', 'Helvetica Neue', 'PingFang SC', 'Segoe UI', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif"
+# The only font sizes in the diagram.
+F_TITLE, F_KEY, F_TEXT, F_SUB = 22, 17, 13, 11
 
-# ------------------------------------------------------------------ colours --
-KEYFILL, KEYSTROKE, KEYFONT = "#383E47", "#1e2228", "#AFB9C7"
-MODFILL, MODSTROKE, MODFONT = "#ffb86c", "#b07a3a", "#1e1e1e"
-BTFILL, BTSTROKE = "#5C8CCA", "#2f5f9e"
-BOOTFILL, BOOTSTROKE = "#c0392b", "#7b1d12"
-LAYER_COLORS = [  # (fill, stroke, font) by layer index
-    ("#383E47", "#1e2228", KEYFONT),
-    ("#1ba1e2", "#006EAF", "#ffffff"),
-    ("#d80073", "#A50040", "#ffffff"),
-    ("#a20025", "#6F0000", "#ffffff"),
-    ("#60a917", "#2D7600", "#ffffff"),
-    ("#6a00ff", "#3700CC", "#ffffff"),
+# Muted (Morandi) palette.
+PAGE, CARD, CARD_EDGE = "#F3EFE9", "#FCFBF9", "#DED7CC"
+BODY, BODY_EDGE = "#EEE9E1", "#D3CBBF"
+KEYCAP, KEY_EDGE, KEY_EMPTY_EDGE = "#FDFCFB", "#D0C8BB", "#DFD8CD"
+INK, INK_SOFT = "#4F4A44", "#7A736A"
+# (fill, line, text)
+LAYER_COLORS = [  # by layer index
+    ("#DAD3C8", "#A89F92", "#4F4A44"),  # Base: stone
+    ("#BACAD7", "#8DA5B8", "#3B5163"),  # Number: dusty blue
+    ("#CFC2D4", "#A995B1", "#574761"),  # Symbol: mauve
+    ("#E0BAB3", "#C49088", "#74403A"),  # Red: dusty rose
+    ("#BFCEB3", "#94AA85", "#45593A"),  # Green: sage
 ]
+MOD = ("#E8DCC8", "#CDBC9F", "#6B5636")
+BT = ("#C6D6D5", "#9FB6B5", "#3A5655")
+BOOT = ("#E8C6AC", "#CD9F80", "#7A4526")
+BADGE = "#6E675E"
+
+# LED colours, muted versions of the ones in cornix_indicator.c.
+BLUE, GREEN, CORAL, AMBER = "#6D93BC", "#7DAA78", "#DB8A72", "#D9A548"
+PROFILE_COLORS = [BLUE, GREEN, "#9C82B8", "#C96F6B", "#D79BB4"]
+
+# ---------------------------------------------------------------- geometry --
+# Idealised, mirror-symmetric drawing of the case (not the ZMK physical
+# layout): 1u = PITCH, every gap between neighbouring keys = GAP.
+PITCH, GAP = 60, 5
+KEY = PITCH - GAP
+COLUMN_Y = [28, 28, 14, 0, 14, 28]  # column stagger / 110, as on the product drawing
+COLUMN_Y = [y / 110 * PITCH for y in COLUMN_Y]
+THUMB_ROT = [0, 12, 24]
+PAD = 13  # case edge to keys
+HALF_W = 7.42 * PITCH  # one half of the case
+SPLIT = 18  # between the halves
+
+TRACK = 16  # spacing of the layer lines in the page margin
+MARGIN = 3 * TRACK
+CARD_PAD = 26
+BOARD_W = 2 * HALF_W + SPLIT
+CARD_W = BOARD_W + 2 * CARD_PAD
+WIDTH = CARD_W + 2 * MARGIN
+TITLE_H = 58  # card top to case top
+CARD_GAP = 22
 
 # ------------------------------------------------------------------- labels --
 MOD_SYM = {
     "LALT": "⌥", "RALT": "⌥", "LSHIFT": "⇧", "RSHIFT": "⇧", "LSHFT": "⇧", "RSHFT": "⇧",
     "LCTRL": "⌃", "RCTRL": "⌃", "LGUI": "⌘", "RGUI": "⌘", "LCMD": "⌘", "RCMD": "⌘",
-    "HYPER": "✦",
+    "HYPER": "Hyper",
 }
-MOD_NAME = {"⌥": "opt", "⇧": "shift", "⌃": "ctrl", "⌘": "cmd", "✦": "hyper"}
+MOD_NAME = {"⌥": "Opt", "⇧": "Shift", "⌃": "Ctrl", "⌘": "Cmd"}
 MOD_FN = {"LA": "⌥", "RA": "⌥", "LS": "⇧", "RS": "⇧", "LC": "⌃", "RC": "⌃", "LG": "⌘", "RG": "⌘"}
 KEY_LABEL = {
-    "ESC": "Esc", "BSPC": "⌫", "DEL": "⌦", "TAB": "⇥", "ENTER": "↵", "RET": "↵", "SPACE": "␣",
-    "CAPS": "⇪", "UP": "↑", "DOWN": "↓", "LEFT": "←", "RIGHT": "→",
+    "ESC": "Esc", "BSPC": "⌫", "DEL": "⌦", "TAB": "Tab", "ENTER": "⏎", "RET": "⏎", "SPACE": "Space",
+    "CAPS": "Caps", "UP": "↑", "DOWN": "↓", "LEFT": "←", "RIGHT": "→",
     "PG_UP": "PgUp", "PG_DN": "PgDn", "HOME": "Home", "END": "End",
     "SEMI": ";", "COMMA": ",", "DOT": ".", "FSLH": "/", "BSLH": "\\", "GRAVE": "`", "TILDE": "~",
     "EXCL": "!", "AT": "@", "HASH": "#", "DLLR": "$", "PRCNT": "%", "CARET": "^", "AMPS": "&",
@@ -70,62 +98,59 @@ KEY_LABEL = {
     "MINUS": "-", "UNDER": "_", "EQUAL": "=", "PLUS": "+", "PIPE": "|", "COLON": ":",
     "SQT": "'", "DQT": "\"", "QMARK": "?", "APOS": "'",
     "C_VOL_UP": "Vol+", "C_VOL_DN": "Vol−", "C_BRI_UP": "Bri+", "C_BRI_DN": "Bri−",
-    "C_PP": "⏯", "C_NEXT": "⏭", "C_PREV": "⏮", "C_MUTE": "Mute",
-    "KP_MINUS": "−", "KP_PLUS": "+", "KP_ENTER": "↵", "KP_EQUAL": "=", "KP_ASTERISK": "*", "KP_SLASH": "/",
-    "PSCRN": "PrtSc", "LOCK": "lock",
+    "C_PP": "Play", "C_NEXT": "Next", "C_PREV": "Prev", "C_MUTE": "Mute",
+    "KP_MINUS": "-", "KP_PLUS": "+", "KP_ENTER": "⏎", "KP_EQUAL": "=", "KP_ASTERISK": "*", "KP_SLASH": "/",
+    "PSCRN": "PrtSc",
 }
-KEY_SUB = {"C_PP": "play", "C_NEXT": "next", "C_PREV": "prev"}
 for _n in range(10):
-    KEY_LABEL[f"N{_n}"] = str(_n)
-    KEY_LABEL[f"KP_N{_n}"] = str(_n)
-    KEY_SUB[f"KP_N{_n}"] = "kp"
-for _k in ("KP_MINUS", "KP_PLUS", "KP_ENTER", "KP_EQUAL", "KP_ASTERISK", "KP_SLASH"):
-    KEY_SUB[_k] = "kp"
+    KEY_LABEL[f"N{_n}"] = KEY_LABEL[f"KP_N{_n}"] = str(_n)
 for _f in range(1, 25):
     KEY_LABEL[f"F{_f}"] = f"F{_f}"
+BINDING_LABEL = {"kp LC(LG(Q))": "锁屏"}  # diagram label for a whole binding
+ENCODER_LABEL = {"C_VOL_UP": "音量", "LC(C_BRI_UP)": "亮度"}  # by clockwise keycode
 
 # --------------------------------------------------------------------- notes --
-# Free-form annotations drawn next to the Base block. Edit to taste; the
-# combo note is generated from the keymap's combos block.
-NOTES = [
-    dict(lines=["Home-row mods", "按住 A/S/D/F = ⌥ ⇧ ⌃ ⌘", "J/K/L/; 镜像 (balanced, 200 ms)"],
-         x=X0 - 10, y=Y0 + 235, w=190, h=50, color="#FF8000", align="left", arrows=[(13, (0.3, 0), (0, 1))]),
-    dict(lines=["✦ Hyper = ⇧⌥⌃⌘", "左右空格长按"],
-         x=X0 + 470, y=Y0 + 235, w=150, h=36, color="#CC99FF", align="right", arrows=[(44, (0.8, 0), (0.5, 1))]),
-    dict(lines=["Soft-off 41 + 46 同按", "两半区一起关机；按各半旋钮唤醒"],
-         x=X0 + 190, y=Y0 + 275, w=220, h=36, color="#e74c3c", align="center",
-         arrows=[(41, (0.2, 0), (0.5, 1)), (46, (0.8, 0), (0.5, 1))]),
-    dict(lines=["Encoders 左: 音量  右: 外接屏亮度 (⌃Bri)", "FN 层左旋钮: 切换 Herdr workspace"],
-         x=X0 + 200, y=Y0 - 78, w=180, h=32, color="#3399FF", align="center", arrows=[]),
-]
-LAYER_NOTES = {  # by display-name
-    "Number": ("BOOT = 长按 1s 进入 bootloader 刷固件", "#c0392b"),
-    "Symbol": ("BT 0–4 = 切换蓝牙配置；BOOT = 长按 1s 进入 bootloader", "#3399FF"),
-    "Navigation": ("右手数字小键盘 (kp)；⌃⌘Q = 锁屏", "#a20025"),
-    "Function": ("BT CLR / CLR 0–4 = 长按 1s 清除全部或单个蓝牙配对；OUT = 切换 USB/蓝牙输出\n"
-                 "Herdr 键簇 (⌃⌥ 由 Herdr 接住)：1–6 = Agent 1–6；A = 跳到需关注的 Agent；P/N = 上/下一个 Agent\n"
-                 "O = 通知目标；L = 上一个 pane；Z = zoom；左旋钮 = 上/下一个 workspace", "#60a917"),
+# Short notes in the bottom corners of each card: display-name -> (left, right).
+LAYER_NOTES = {
+    "Base": (["两键之间的标签 = 同按这两键", "Hyper = ⌃⌥⇧⌘"],
+             ["⏻ 两键同按 = 软关机，按旋钮唤醒", "亮度旋钮调节外接显示器"]),
+    "Number": (["BOOT = 左半进入刷机模式"], []),
+    "Symbol": ([], ["BOOT = 右半进入刷机模式"]),
+    "Red": (["锁屏 = ⌃⌘Q", "BT 0–2 = 切换蓝牙设备"], ["右手为数字小键盘"]),
+    "Green": (["CLR 0–2 = 清除单个蓝牙配对", "BT CLR = 清除全部配对"], ["OUT = 切换 USB / 蓝牙输出"]),
 }
+SOFT_OFF_KEYS = (41, 46)  # soft_off_combo in boards/jzf/cornix/cornix.dtsi
+
+# Status LEDs, left to right as numbered on the Base board. Rows are
+# (pattern, colour, meaning, effect); behaviour lives in cornix_indicator.c.
+LEDS = [
+    ("左半外侧", "蓝牙主机 · 大写锁定", [
+        ("blink", BLUE, "已连接 / 切换设备", "双闪"),
+        ("breath", BLUE, "等待设备连接", "呼吸"),
+        ("solid", AMBER, "Caps Lock 开启", "常亮"),
+        ("profiles", None, "颜色对应 BT", ""),
+    ]),
+    ("左半内侧", "左半电量 · 左右连接", [
+        ("breath", GREEN, "充电中", "呼吸"),
+        ("solid", GREEN, "已充满", "常亮 3s"),
+        ("blink", CORAL, "电量 ≤ 20%", "双闪 5s"),
+        ("breath", BLUE, "右半失联", "呼吸"),
+        ("blink", BLUE, "右半已连上", "双闪"),
+    ]),
+    ("右半内侧", "右半电量", [
+        ("breath", GREEN, "充电中", "呼吸"),
+        ("solid", GREEN, "已充满", "常亮 3s"),
+        ("blink", CORAL, "电量 ≤ 20%", "双闪 5s"),
+    ]),
+    ("右半外侧", "左右连接", [
+        ("breath", BLUE, "正在寻找左半", "呼吸"),
+        ("blink", BLUE, "已连上左半", "双闪"),
+    ]),
+]
+LED_NOTE = "连接类呼吸最长 60 秒后熄灭　·　低电量每 5 分钟提醒一次　·　软关机时两灯白色双闪确认"
 
 
 # ------------------------------------------------------------------ parsing --
-def parse_layout(path):
-    keys = []
-    for m in re.finditer(
-        r"&key_physical_attrs\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+\(?\s*(-?\d+)\s*\)?\s+(\d+)\s+(\d+)", path.read_text()
-    ):
-        w, h, x, y, rot, rx, ry = map(int, m.groups())
-        cx, cy = x + w / 2, y + h / 2
-        deg = rot / 100
-        if rot:
-            th = math.radians(deg)
-            dx, dy = cx - rx, cy - ry
-            cx = rx + dx * math.cos(th) - dy * math.sin(th)
-            cy = ry + dx * math.sin(th) + dy * math.cos(th)
-        keys.append((cx, cy, deg))
-    return keys
-
-
 def tokenize_bindings(body):
     out = []
     for chunk in body.split("&")[1:]:
@@ -136,22 +161,21 @@ def tokenize_bindings(body):
 
 
 def parse_keymap(path):
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     text = re.sub(r"//[^\n]*", "", text)
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     defines = {m.group(1): m.group(2) for m in re.finditer(r"#define\s+(\w+)\s+([^\n]+)", text)}
-    # Function-like macros such as `#define HD(k) LC(LA(k))`, expanded by keycode_label().
-    FN_MACROS.update({m.group(1): (m.group(2), m.group(3).strip())
-                      for m in re.finditer(r"#define\s+(\w+)\((\w+)\)\s+([^\n]+)", text)})
-    layers = []
-    for m in re.finditer(r'display-name\s*=\s*"([^"]+)"\s*;\s*bindings\s*=\s*<([^>]*)>', text):
+    layers, encoders = [], []
+    for m in re.finditer(r'display-name\s*=\s*"([^"]+)"\s*;\s*bindings\s*=\s*<([^>]*)>\s*;'
+                         r'(?:\s*sensor-bindings\s*=\s*<([^>]*)>)?', text):
         layers.append((m.group(1), tokenize_bindings(m.group(2))))
+        encoders.append(tokenize_bindings(m.group(3) or ""))
     combos = []
     cm = re.search(r"combos\s*\{(.*)\n    \};", text, flags=re.S)
     if cm:
         for c in re.finditer(r"key-positions\s*=\s*<([^>]*)>\s*;\s*bindings\s*=\s*<([^>]*)>", cm.group(1)):
             combos.append(([int(p) for p in c.group(1).split()], tokenize_bindings(c.group(2))[0]))
-    return defines, layers, combos
+    return defines, layers, encoders, combos
 
 
 def layer_index(name, defines, layers):
@@ -163,23 +187,8 @@ def layer_index(name, defines, layers):
     return None
 
 
-FN_MACROS = {}  # name -> (param, body), filled by parse_keymap()
-
-
-def expand_macros(code):
-    """'HD(N1)' -> 'LC(LA(N1))' using the keymap's function-like #defines."""
-    for _ in range(8):
-        m = re.fullmatch(r"(\w+)\((.*)\)", code)
-        if not m or m.group(1) not in FN_MACROS:
-            return code
-        param, body = FN_MACROS[m.group(1)]
-        code = re.sub(rf"\b{param}\b", m.group(2), body)
-    return code
-
-
 def keycode_label(code):
-    """'LC(LG(Q))' -> '⌃⌘Q'; 'BSPC' -> '⌫'. Returns (main, sub)."""
-    code = expand_macros(code)
+    """'LC(LG(Q))' -> '⌃⌘Q'; 'BSPC' -> '⌫'."""
     mods = ""
     while True:
         m = re.fullmatch(r"(\w\w)\((.*)\)", code)
@@ -188,85 +197,62 @@ def keycode_label(code):
         mods += MOD_FN[m.group(1)]
         code = m.group(2)
     if code in MOD_SYM and not mods:
-        return MOD_SYM[code], MOD_NAME[MOD_SYM[code]]
-    main = KEY_LABEL.get(code, code.replace("_", " ").title() if len(code) > 3 else code)
-    return mods + main, KEY_SUB.get(code, "")
+        return MOD_SYM[code]
+    return mods + KEY_LABEL.get(code, code.replace("_", " ").title() if len(code) > 3 else code)
 
 
 class Key:
-    def __init__(self, main="", sub="", kind="key", layer=None):
-        self.main, self.sub, self.kind, self.layer = main, sub, kind, layer
+    def __init__(self, main="", sub="", kind="key", layer=None, profile=None):
+        self.main, self.sub, self.kind, self.layer, self.profile = main, sub, kind, layer, profile
 
 
 def binding_to_key(tok, defines, layers):
     b, args = tok[0], tok[1:]
+    if " ".join(tok) in BINDING_LABEL:
+        return Key(BINDING_LABEL[" ".join(tok)])
     if b == "none":
-        return Key()
+        return Key(kind="empty")
     if b == "trans":
-        return Key("▽", "", "trans")
+        return Key("▽")
     if b == "bootloader":
-        return Key("BOOT", "", "boot")
+        return Key("BOOT", kind="boot")
     if b == "hold_boot":
-        return Key("BOOT", "hold 1s", "boot")
+        return Key("BOOT", "长按 1s", "boot")
     if b == "sys_reset":
-        return Key("RESET", "", "boot")
+        return Key("RESET", kind="boot")
     if b == "bt":
         if args[0] == "BT_SEL":
-            return Key(f"BT {args[1]}", "", "bt")
-        return Key(args[0].replace("BT_", "BT ").replace("_ALL", ""), "", "bt")
+            return Key(f"BT {args[1]}", kind="bt", profile=int(args[1]))
+        return Key(args[0].replace("BT_", "BT ").replace("_ALL", ""), kind="bt")
     if b == "hold_bt":
-        return Key(args[0].replace("BT_", "BT ").replace("_ALL_CMD", ""), "hold 1s", "bt")
+        return Key(args[0].replace("BT_", "BT ").replace("_ALL_CMD", ""), "长按 1s", "bt")
     if b == "hold_bt_clr":
-        return Key(f"CLR {args[0]}", "hold 1s", "bt")
+        return Key(f"CLR {args[0]}", "长按 1s", "bt")
     if b == "out":
-        lbl = {"OUT_TOG": "OUT", "OUT_USB": "USB", "OUT_BLE": "BLE"}.get(args[0], args[0])
-        sub = {"OUT_TOG": "USB/BT"}.get(args[0], "")
-        return Key(lbl, sub, "bt")
-    m = re.fullmatch(r"bt_clr(\d)", b)
-    if m:
-        return Key(f"CLR {m.group(1)}", "BT", "bt")
+        return Key({"OUT_TOG": "OUT", "OUT_USB": "USB", "OUT_BLE": "BLE"}.get(args[0], args[0]), kind="bt")
     if b == "kp":
-        main, sub = keycode_label(args[0])
-        if args[0] in MOD_SYM:
-            return Key(main, sub, "mod")
-        return Key(main, sub)
+        main = keycode_label(args[0])
+        return Key(main, MOD_NAME.get(main, ""), "mod") if args[0] in MOD_SYM else Key(main)
     if b in ("hml", "hmr", "tmt", "mt", "hm"):
-        main, _ = keycode_label(args[1])
-        return Key(main, MOD_SYM.get(args[0], args[0]))
+        return Key(keycode_label(args[1]), MOD_SYM.get(args[0], args[0]))
     if b in ("vlt", "lt"):
-        li = layer_index(args[0], defines, layers)
-        main, _ = keycode_label(args[1])
-        return Key(main, args[0], "layer", li)
-    if b == "mo":
-        li = layer_index(args[0], defines, layers)
-        return Key("", args[0], "layer", li)
-    if b == "to" or b == "tog":
-        li = layer_index(args[0], defines, layers)
-        return Key(b.upper(), args[0], "layer", li)
-    return Key(" ".join(tok), "", "key")
+        return Key(keycode_label(args[1]), args[0].title(), "layer", layer_index(args[0], defines, layers))
+    if b in ("mo", "to", "tog"):
+        return Key({"mo": "Hold"}.get(b, b.title()), args[0].title(), "layer", layer_index(args[0], defines, layers))
+    return Key(" ".join(tok))
 
 
 # -------------------------------------------------------------------- model --
-positions = parse_layout(LAYOUT)
-defines, layers, combos = parse_keymap(KEYMAP)
+defines, layers, encoders, combos = parse_keymap(KEYMAP)
 assert layers, f"no layers parsed from {KEYMAP}"
 for name, toks in layers:
-    assert len(toks) == len(positions), f"layer {name}: {len(toks)} bindings vs {len(positions)} keys"
+    assert len(toks) == 50, f"layer {name}: {len(toks)} bindings, expected 50"
 
 model = [[binding_to_key(t, defines, layers) for t in toks] for _, toks in layers]
-held = set()  # (layer, pos) drawn as an empty dashed outline
-for li, keys in enumerate(model):
-    for pos, k in enumerate(keys):
-        if k.kind == "layer" and k.layer is not None and model[k.layer][pos].kind in ("key", "trans") and not model[k.layer][pos].main:
-            held.add((k.layer, pos))
-
-if combos:
-    base = model[0]
-    combo_lines = ["Combo"] + [
-        " + ".join(base[p].main for p in poss) + " → " + keycode_label(b[1])[0] if b[0] == "kp" else " ".join(b)
-        for poss, b in combos
-    ]
-    NOTES.append(dict(lines=combo_lines, x=X0 + 90, y=Y0 - 70, w=140, h=32, color="#6906F9", align="left", arrows=[]))
+layer_keys = [(pos, k.layer) for pos, k in enumerate(model[0]) if k.kind == "layer" and k.layer]
+used_profiles = sorted({k.profile for keys in model for k in keys if k.profile is not None})
+for pos, li in layer_keys:  # the thumb key held to stay in the layer
+    model[li][pos] = Key("按住", kind="layer", layer=li)
 
 
 # ------------------------------------------------------ keymap comment grid --
@@ -277,17 +263,11 @@ if combos:
 # (plain-text stand-ins for glyphs that render double-width in terminals).
 COMMENT_LABEL = {
     "kp LC(LG(Q))": "Lock",
-    "kp HD(N1)": "Agent 1", "kp HD(N2)": "Agent 2", "kp HD(N3)": "Agent 3",
-    "kp HD(N4)": "Agent 4", "kp HD(N5)": "Agent 5", "kp HD(N6)": "Agent 6",
-    "kp HD(A)": "Attention", "kp HD(P)": "Prev Ag", "kp HD(N)": "Next Ag",
-    "kp HD(O)": "Notify", "kp HD(L)": "Last Pane", "kp HD(Z)": "Zoom",
     "hold_bt BT_CLR_ALL_CMD 0": "Hold Clr All",
 }
 COMMENT_KEY = {
-    "C_PP": "Play", "C_NEXT": "Next", "C_PREV": "Prev", "ENTER": "⏎", "KP_ENTER": "⏎",
-    "C_VOL_DN": "Vol-", "C_BRI_DN": "Bri-", "KP_MINUS": "-",
+    "C_VOL_DN": "Vol-", "C_BRI_DN": "Bri-", "CAPS": "⇪", "SPACE": "␣", "TAB": "⇥",
 }
-COMMENT_HOLD = {**MOD_SYM, "HYPER": "Hyper"}
 # Bindings per row of the 50-key layout; row 2 carries the two encoder presses
 # (indices 6, 7) between the halves.
 COMMENT_ROWS = [12, 12, 14, 12]
@@ -295,7 +275,7 @@ COMMENT_INDENT = " " * 16
 
 
 def comment_key(code):
-    return COMMENT_KEY.get(code) or keycode_label(code)[0]
+    return COMMENT_KEY.get(code) or keycode_label(code)
 
 
 def comment_label(tok):
@@ -307,7 +287,7 @@ def comment_label(tok):
     if b == "kp":
         return comment_key(args[0])
     if b in ("hml", "hmr", "tmt", "mt", "hm"):
-        return f"{comment_key(args[1])}/{COMMENT_HOLD.get(args[0], args[0])}"
+        return f"{comment_key(args[1])}/{MOD_SYM.get(args[0], args[0])}"
     if b in ("vlt", "lt"):
         return f"{comment_key(args[1])}/{args[0].title()}"
     if b == "bootloader":
@@ -320,9 +300,6 @@ def comment_label(tok):
         return f"Hold Clr {args[0]}"
     if b == "out":
         return {"OUT_TOG": "USB/BT", "OUT_USB": "USB", "OUT_BLE": "BLE"}.get(args[0], args[0])
-    m = re.fullmatch(r"bt_clr(\d)", b)
-    if m:
-        return f"Clr BT {m.group(1)}"
     return binding_to_key(tok, defines, layers).main
 
 
@@ -337,8 +314,6 @@ def center(s, w):
 
 
 def write_keymap_comments(path):
-    if len(positions) != sum(COMMENT_ROWS):
-        return False
     grids = []  # per layer: 4 rows x 14 columns of (binding, label) or None
     for _, toks in layers:
         rows, i = [], 0
@@ -384,199 +359,350 @@ def write_keymap_comments(path):
         text, n = pat.subn(lambda m: m.group(1) + "\n".join(lines) + m.group(2), text, count=1)
         assert n == 1, f"layer {lname}: bindings block not found"
     path.write_text(text, encoding="utf-8")
-    return True
 
 
-def key_style(k, li):
-    if k.kind == "layer" and k.layer is not None:
-        return LAYER_COLORS[k.layer % len(LAYER_COLORS)]
-    return {"mod": (MODFILL, MODSTROKE, MODFONT), "bt": (BTFILL, BTSTROKE, "#ffffff"),
-            "boot": (BOOTFILL, BOOTSTROKE, "#ffffff")}.get(k.kind, (KEYFILL, KEYSTROKE, KEYFONT))
+# ----------------------------------------------------------------- geometry --
+def rotate(x, y, deg):
+    a = math.radians(deg)
+    return x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a)
 
 
-def key_xy(li, pos):
-    cx, cy, rot = positions[pos]
-    return X0 + cx * S - KEY / 2, Y0 + li * BLOCK_PITCH + cy * S - KEY / 2, rot
+def half_geometry():
+    """Left half relative to the case's top-left corner."""
+    x0, y0 = PAD + KEY / 2, PAD + KEY / 2
+    keys = {}  # (row, column) -> (cx, cy, rotation)
+    for row in range(4):
+        for col in range(6 if row < 3 else 3):
+            keys[row, col] = (x0 + col * PITCH, y0 + COLUMN_Y[col] + row * PITCH, 0)
+    # Thumb keys fan out so that their nearest corners stay GAP apart.
+    x, y = x0 + 3.66 * PITCH, y0 + 3.2 * PITCH + COLUMN_Y[0]
+    leds = []
+    for i, rot in enumerate(THUMB_ROT):
+        if i:
+            mid = (THUMB_ROT[i - 1] + rot) / 2
+            half = math.radians((rot - THUMB_ROT[i - 1]) / 2)
+            dx, dy = rotate(KEY * (math.cos(half) + math.sin(half)) + GAP, 0, mid)
+            ux, uy = rotate(0, -KEY / 2 - 5, mid)
+            leds.append((x + dx / 2 + ux, y + dy / 2 + uy))
+            x, y = x + dx, y + dy
+        keys[3, 3 + i] = (x, y, rot)
+    knob = (HALF_W - 0.62 * PITCH, y0 + COLUMN_Y[3] + 2.12 * PITCH)
+
+    # Case outline: straight edges, then PAD outside each thumb key.
+    def outside(key, side):  # point and direction of the padded bottom / right edge
+        cx, cy, rot = key
+        ox, oy = rotate(*((0, KEY / 2 + PAD) if side == "bottom" else (KEY / 2 + PAD, 0)), rot)
+        return (cx + ox, cy + oy), rotate(*((1, 0) if side == "bottom" else (0, 1)), rot)
+
+    def cross(a, b):
+        (ax, ay), (adx, ady) = a
+        (bx, by), (bdx, bdy) = b
+        t = ((bx - ax) * bdy - (by - ay) * bdx) / (adx * bdy - ady * bdx)
+        return ax + t * adx, ay + t * ady
+
+    t1, t2, t3 = (outside(keys[3, c], "bottom") for c in (3, 4, 5))
+    side = outside(keys[3, 5], "right")
+    outline = [(0, 0), (5.35 * PITCH, 0), (5.6 * PITCH, COLUMN_Y[2]), (HALF_W, COLUMN_Y[2]),
+               cross(side, ((HALF_W, 0), (0, 1))), cross(t3, side), cross(t2, t3), cross(t1, t2), (0, t1[0][1])]
+    return keys, knob, leds, outline
 
 
-MID_X = X0 + (max(p[0] for p in positions) + min(p[0] for p in positions)) / 2 * S
-LEFT_X, RIGHT_X = X0 - 30, X0 + max(p[0] for p in positions) * S + 60
-WIDTH = int(RIGHT_X + 60)
-HEIGHT = int(Y0 + len(layers) * BLOCK_PITCH)
+HALF_KEYS, HALF_KNOB, HALF_LEDS, HALF_OUTLINE = half_geometry()
+BOARD_H = max(y for _, y in HALF_OUTLINE)
+CASE_SIDE_H = HALF_OUTLINE[-1][1]
 
 
-def layer_edges():
-    """(src layer, src pos, dst layer, colour, side x, left?)"""
-    out, li_count = [], {}
-    for li, keys in enumerate(model):
-        for pos, k in enumerate(keys):
-            if k.kind == "layer" and k.layer is not None and k.layer != li:
-                cx = positions[pos][0]
-                left = cx < LEFT_HALF_MAX_X
-                n = li_count.get(left, 0)
-                li_count[left] = n + 1
-                sx = LEFT_X - 20 * n if left else RIGHT_X + 20 * n
-                out.append((li, pos, k.layer, LAYER_COLORS[k.layer % len(LAYER_COLORS)][0], sx, left))
-    return out
+def mirror(x):
+    return BOARD_W - x
 
 
-# ------------------------------------------------------------------- drawio --
-def write_drawio(path):
-    mxfile = ET.Element("mxfile", host="app.diagrams.net")
-    diagram = ET.SubElement(mxfile, "diagram", id=f"{KEYBOARD}-keymap", name=KEYBOARD)
-    modelx = ET.SubElement(diagram, "mxGraphModel", dx="1400", dy="900", grid="1", gridSize="10", guides="1",
-                           tooltips="1", connect="1", arrows="1", fold="1", page="0", pageScale="1",
-                           pageWidth="827", pageHeight="1169", math="0", shadow="0")
-    root = ET.SubElement(modelx, "root")
-    ET.SubElement(root, "mxCell", id="0")
-    ET.SubElement(root, "mxCell", id="1", parent="0")
-    nid = [1]
+KEYS, KNOBS = [], {}  # KEYS: keymap position -> (cx, cy, rotation); KNOBS: position -> centre
+for _row in range(4):
+    left = [HALF_KEYS[_row, c] for c in range(6)]
+    KEYS += left
+    if _row == 2:
+        KNOBS = {len(KEYS): HALF_KNOB, len(KEYS) + 1: (mirror(HALF_KNOB[0]), HALF_KNOB[1])}
+        KEYS += [None, None]
+    KEYS += [(mirror(x), y, -r) for x, y, r in reversed(left)]
+LED_POS = HALF_LEDS + [(mirror(x), y) for x, y in reversed(HALF_LEDS)]
 
-    def cell(value, style, x, y, w, h):
-        nid[0] += 1
-        i = f"c{nid[0]}"
-        c = ET.SubElement(root, "mxCell", id=i, value=value, style=style, vertex="1", parent="1")
-        ET.SubElement(c, "mxGeometry", x=f"{x:.1f}", y=f"{y:.1f}", width=str(w), height=str(h), **{"as": "geometry"})
-        return i
 
-    def edge(src, tgt, color, points, exit, entry, ortho=True):
-        nid[0] += 1
-        st = ("edgeStyle=orthogonalEdgeStyle;" if ortho else "") + (
-            f"rounded=1;html=1;endArrow=classic;strokeColor={color};strokeWidth=1.5;"
-            f"exitX={exit[0]};exitY={exit[1]};exitDx=0;exitDy=0;entryX={entry[0]};entryY={entry[1]};entryDx=0;entryDy=0;")
-        c = ET.SubElement(root, "mxCell", id=f"e{nid[0]}", style=st, edge="1", parent="1", source=src, target=tgt)
+# ------------------------------------------------------------------ canvas --
+def mix(color, other, t):
+    a, b = (tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in (color, other))
+    return "#" + "".join(f"{round(x + (y - x) * t):02X}" for x, y in zip(a, b))
+
+
+def num(v):
+    return f"{v:.1f}".removesuffix(".0").replace("-0", "0" if abs(v) < 0.05 else "-0")
+
+
+def rounded(points, radius, closed):
+    """Corner-rounded path as [("M"|"L", p) | ("Q", control, p)]."""
+    def toward(a, b, limit):
+        d = math.dist(a, b)
+        t = min(radius, d * limit) / d
+        return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+
+    n, ops = len(points), []
+    for i, p in enumerate(points):
+        if not closed and i in (0, n - 1):
+            ops.append(("L", p))
+            continue
+        ops += [("L", toward(p, points[i - 1], 0.5)), ("Q", p, toward(p, points[(i + 1) % n], 0.5))]
+    return [("M", ops[0][1])] + ops[1:]
+
+
+class Canvas:
+    """Collects boxes (shape + centred text lines) and paths; writes SVG and draw.io."""
+
+    def __init__(self, width, height):
+        self.width, self.height, self.items = width, height, []
+
+    def box(self, x, y, w, h, lines=(), r=0, fill=None, stroke=None, sw=1, rot=0, align="center", ellipse=False):
+        """lines: (text, size, colour, bold)"""
+        self.items.append(("box", x, y, w, h, list(lines), r, fill, stroke, sw, rot, align, ellipse))
+
+    def dot(self, cx, cy, r, fill, lines=(), stroke=None, sw=1):
+        self.box(cx - r, cy - r, 2 * r, 2 * r, lines, fill=fill, stroke=stroke, sw=sw, ellipse=True)
+
+    def text(self, x, cy, s, size=F_TEXT, color=INK, bold=False, align="left", w=300):
+        x -= {"left": 0, "center": w / 2, "right": w}[align]
+        self.box(x, cy - 10, w, 20, [(s, size, color, bold)], align=align)
+
+    def path(self, points, stroke, sw=1, radius=0, closed=False, fill=None, arrow=False):
+        self.items.append(("path", points, stroke, sw, radius, closed, fill, arrow))
+
+    # -- SVG
+    def svg(self):
+        o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{num(self.width)}" height="{num(self.height)}" '
+             f'viewBox="0 0 {num(self.width)} {num(self.height)}" font-family="{FONT}">']
+        for item in self.items:
+            o += getattr(self, f"_svg_{item[0]}")(*item[1:])
+        return "\n".join(o + ["</svg>"]) + "\n"
+
+    def _svg_box(self, x, y, w, h, lines, r, fill, stroke, sw, rot, align, ellipse):
+        o, cx, cy = [], x + w / 2, y + h / 2
+        paint = f'fill="{fill or "none"}"' + (f' stroke="{stroke}" stroke-width="{num(sw)}"' if stroke else "")
+        if ellipse:
+            o.append(f'<circle cx="{num(cx)}" cy="{num(cy)}" r="{num(w / 2)}" {paint}/>')
+        elif fill or stroke:
+            o.append(f'<rect x="{num(x)}" y="{num(y)}" width="{num(w)}" height="{num(h)}" rx="{num(r)}" {paint}/>')
+        anchor, tx = {"left": ("start", x), "center": ("middle", cx), "right": ("end", x + w)}[align]
+        top = cy - sum(1.2 * l[1] for l in lines) / 2
+        for s, size, color, bold in lines:
+            o.append(f'<text x="{num(tx)}" y="{num(top + 0.96 * size)}" font-size="{size}" fill="{color}" text-anchor="{anchor}"'
+                     + (' font-weight="600"' if bold else "") + f">{html.escape(s, quote=False)}</text>")
+            top += 1.2 * size
+        return [f'<g transform="rotate({num(rot)} {num(cx)} {num(cy)})">', *o, "</g>"] if rot else o
+
+    def _svg_path(self, points, stroke, sw, radius, closed, fill, arrow):
+        d = " ".join(op[0] + " ".join(f"{num(x)},{num(y)}" for x, y in op[1:]) for op in rounded(points, radius, closed))
+        o = [f'<path d="{d}{" Z" if closed else ""}" fill="{fill or "none"}" stroke="{stroke}" stroke-width="{num(sw)}" '
+             f'stroke-linecap="round" stroke-linejoin="round"/>']
+        if arrow:
+            (ax, ay), (bx, by) = points[-2:]
+            a = math.degrees(math.atan2(by - ay, bx - ax))
+            o.append(f'<path d="M-8,-5 L0,0 L-8,5 Z" transform="translate({num(bx)} {num(by)}) rotate({num(a)})" '
+                     f'fill="{stroke}" stroke="{stroke}" stroke-width="1.5" stroke-linejoin="round"/>')
+        return o
+
+    # -- draw.io
+    def drawio(self):
+        mxfile = ET.Element("mxfile", host="app.diagrams.net")
+        diagram = ET.SubElement(mxfile, "diagram", id=f"{KEYBOARD}-keymap", name=KEYBOARD)
+        graph = ET.SubElement(diagram, "mxGraphModel", grid="1", gridSize="10", guides="1", tooltips="1", connect="1",
+                              arrows="1", fold="1", page="0", pageScale="1", math="0", shadow="0")
+        root = ET.SubElement(graph, "root")
+        ET.SubElement(root, "mxCell", id="0")
+        ET.SubElement(root, "mxCell", id="1", parent="0")
+        for i, item in enumerate(self.items, 2):
+            getattr(self, f"_drawio_{item[0]}")(root, f"c{i}", *item[1:])
+        ET.indent(mxfile, "")
+        return ET.tostring(mxfile, encoding="unicode", xml_declaration=False) + "\n"
+
+    @staticmethod
+    def _drawio_vertex(root, cid, value, style, x, y, w, h):
+        c = ET.SubElement(root, "mxCell", id=cid, value=value, style=style, vertex="1", parent="1")
+        ET.SubElement(c, "mxGeometry", x=num(x), y=num(y), width=num(w), height=num(h), **{"as": "geometry"})
+
+    def _drawio_box(self, root, cid, x, y, w, h, lines, r, fill, stroke, sw, rot, align, ellipse):
+        value = "<br>".join(f'<font style="font-size:{size}px" color="{color}">' + ("<b>%s</b>" if bold else "%s")
+                            % html.escape(s, quote=False) + "</font>" for s, size, color, bold in lines)
+        style = ("ellipse;" if ellipse else f"rounded=1;absoluteArcSize=1;arcSize={num(2 * r)};" if r else "") + (
+            f"html=1;fillColor={fill or 'none'};strokeColor={stroke or 'none'};strokeWidth={num(sw)};"
+            f"fontFamily=Helvetica;align={align};verticalAlign=middle;spacing=0;")
+        self._drawio_vertex(root, cid, value, style + (f"rotation={num(rot)};" if rot else ""), x, y, w, h)
+
+    def _drawio_path(self, root, cid, points, stroke, sw, radius, closed, fill, arrow):
+        if closed:  # filled outline: an inline draw.io stencil
+            x0, y0 = (min(p[i] for p in points) for i in (0, 1))
+            w, h = (max(p[i] for p in points) - o for i, o in ((0, x0), (1, y0)))
+            tags = {"M": '<move x="%s" y="%s"/>', "L": '<line x="%s" y="%s"/>', "Q": '<quad x1="%s" y1="%s" x2="%s" y2="%s"/>'}
+            d = "".join(tags[op[0]] % tuple(num(v - o) for p in op[1:] for v, o in zip(p, (x0, y0)))
+                        for op in rounded(points, radius, True))
+            xml = (f'<shape w="{num(w)}" h="{num(h)}" aspect="variable" strokewidth="inherit"><background><path>{d}<close/></path>'
+                   "</background><foreground><fillstroke/></foreground></shape>")
+            # draw.io expects raw deflate; one stored block keeps the output
+            # identical across zlib versions (CI diffs this file).
+            raw = urllib.parse.quote(xml, safe="!'()*-._~").encode()
+            data = b"\x01" + struct.pack("<HH", len(raw), len(raw) ^ 0xFFFF) + raw
+            style = f"shape=stencil({base64.b64encode(data).decode()});html=1;fillColor={fill};strokeColor={stroke};strokeWidth={num(sw)};"
+            self._drawio_vertex(root, cid, "", style, x0, y0, w, h)
+            return
+        style = (f"rounded={int(bool(radius))};arcSize={num(2 * radius)};html=1;strokeColor={stroke};strokeWidth={num(sw)};"
+                 f"endArrow={'block' if arrow else 'none'};endFill=1;endSize=5;")
+        c = ET.SubElement(root, "mxCell", id=cid, style=style, edge="1", parent="1")
         g = ET.SubElement(c, "mxGeometry", relative="1", **{"as": "geometry"})
-        if points:
-            arr = ET.SubElement(g, "Array", **{"as": "points"})
-            for px, py in points:
-                ET.SubElement(arr, "mxPoint", x=f"{px:.0f}", y=f"{py:.0f}")
+        for (px, py), role in ((points[0], "sourcePoint"), (points[-1], "targetPoint")):
+            ET.SubElement(g, "mxPoint", x=num(px), y=num(py), **{"as": role})
+        arr = ET.SubElement(g, "Array", **{"as": "points"})
+        for px, py in points[1:-1]:
+            ET.SubElement(arr, "mxPoint", x=num(px), y=num(py))
 
-    KEYSTYLE = "whiteSpace=wrap;html=1;aspect=fixed;rounded=1;fontFamily=Verdana;fontSize=15;fontStyle=1;"
-    title_ids, key_ids = {}, {}
-    for li, (lname, _) in enumerate(layers):
-        oy = Y0 + li * BLOCK_PITCH
-        tfill, tstroke, tfont = LAYER_COLORS[li % len(LAYER_COLORS)]
-        title_ids[li] = cell(f"<b>{html.escape(lname)}</b>",
-                             f"rounded=0;whiteSpace=wrap;html=1;fontFamily=Verdana;fontSize=17;fontColor={tfont};fillColor={tfill};strokeColor={tstroke};",
-                             MID_X - 105, oy - 45, 210, 30)
-        for pos, k in enumerate(model[li]):
-            x, y, rot = key_xy(li, pos)
-            fill, stroke, font = key_style(k, li)
-            extra = ""
-            if (li, pos) in held:
-                value, fill, stroke, extra = "", "none", tfill, "dashed=1;strokeWidth=2;"
-            elif k.kind == "mod":
-                value = f'<font style="font-size:20px">{html.escape(k.main)}</font><br><font style="font-size:8px;font-weight:normal">{html.escape(k.sub)}</font>'
-            elif k.sub:
-                value = f'<b>{html.escape(k.main)}</b><br><font style="font-size:9px;font-weight:normal">{html.escape(k.sub)}</font>'
+
+# ----------------------------------------------------------------- drawing --
+def draw_card(c, y, h, title, color):
+    fill, line, ink = color
+    c.box(MARGIN, y, CARD_W, h, r=18, fill=CARD, stroke=CARD_EDGE)
+    w = 150
+    c.box(WIDTH / 2 - w / 2, y + 14, w, 32, [(title, F_KEY, ink, True)], r=16, fill=fill)
+    return WIDTH / 2 - w / 2, WIDTH / 2 + w / 2, y + 30  # where layer lines arrive
+
+
+def draw_key(c, x, y, rot, k):
+    if k.kind == "empty":
+        c.box(x - KEY / 2, y - KEY / 2, KEY, KEY, r=10, fill=BODY, stroke=KEY_EMPTY_EDGE, rot=rot)
+        return
+    fill, edge, ink = {"mod": MOD, "bt": BT, "boot": BOOT}.get(k.kind, (KEYCAP, KEY_EDGE, INK))
+    if k.kind == "layer":
+        fill, edge, ink = LAYER_COLORS[k.layer]
+    lines = [(k.main, F_KEY if len(k.main) == 1 else F_TEXT, ink, True)]
+    if k.sub:
+        lines.append((k.sub, F_SUB, INK_SOFT if k.kind == "key" else ink, False))
+    if k.profile is not None:
+        lines.append(("", F_SUB, ink, False))  # room for the dot
+    c.box(x - KEY / 2, y - KEY / 2, KEY, KEY, lines, r=10, fill=fill, stroke=edge, rot=rot)
+    if k.profile is not None:  # same colour as the status LED for this profile
+        c.dot(x, y + 10, 3.5, PROFILE_COLORS[k.profile])
+
+
+def draw_board(c, x0, y0, li):
+    for outline in (HALF_OUTLINE, [(mirror(x), y) for x, y in HALF_OUTLINE]):
+        c.path([(x0 + x, y0 + y) for x, y in outline], BODY_EDGE, radius=16, closed=True, fill=BODY)
+    for pos, k in enumerate(model[li]):
+        if pos in KNOBS:
+            x, y = KNOBS[pos]
+            enc = encoders[li][list(KNOBS).index(pos)] if encoders[li] else ["encoder_none"]
+            if enc[0] == "encoder_none":
+                c.dot(x0 + x, y0 + y, KEY / 2, BODY, stroke=KEY_EMPTY_EDGE)
+                continue
+            label = ENCODER_LABEL.get(enc[1]) or keycode_label(enc[1])
+            c.dot(x0 + x, y0 + y, KEY / 2 + 3, None, stroke=KEY_EDGE)
+            c.dot(x0 + x, y0 + y, KEY / 2 - 1, KEYCAP, [(label, F_TEXT, INK, True), ("−  +", F_SUB, INK_SOFT, False)], stroke=KEY_EDGE)
+        else:
+            x, y, rot = KEYS[pos]
+            draw_key(c, x0 + x, y0 + y, rot, k)
+
+
+def draw_notes(c, y, name):
+    for lines, align, x in zip(LAYER_NOTES.get(name, ()), ("left", "right"), (MARGIN + CARD_PAD, WIDTH - MARGIN - CARD_PAD)):
+        for i, s in enumerate(lines):
+            c.text(x, y + i * 18, s, color=INK_SOFT, align=align)
+
+
+def draw_base_marks(c, x0, y0):
+    """Combos, soft-off keys and numbered LEDs on the Base board."""
+    for poss, b in combos:
+        xs, ys, _ = zip(*(KEYS[p] for p in poss))
+        label = keycode_label(b[1]) if b[0] == "kp" else " ".join(b)
+        c.box(x0 + sum(xs) / len(xs) - 15, y0 + sum(ys) / len(ys) + 6, 30, 18, [(label, F_SUB, INK, True)],
+              r=9, fill=LAYER_COLORS[0][0], stroke=CARD)
+    for pos in SOFT_OFF_KEYS:
+        x, y, _ = KEYS[pos]
+        x, y = x0 + x + (-1 if x < BOARD_W / 2 else 1) * (KEY / 2 - 4), y0 + y - KEY / 2 + 4
+        c.dot(x, y, 8, KEYCAP, stroke=BADGE, sw=1.2)
+        c.path([(x + 3.8 * math.sin(math.radians(a)), y + 0.4 - 3.8 * math.cos(math.radians(a))) for a in range(40, 321, 28)],
+               BADGE, 1.3)
+        c.path([(x, y - 4.4), (x, y - 0.4)], BADGE, 1.3)
+    for i, (x, y) in enumerate(LED_POS, 1):
+        led_badge(c, x0 + x, y0 + y, i)
+
+
+def led_badge(c, x, y, n):
+    c.dot(x, y, 8.5, BADGE, [(str(n), F_SUB, CARD, True)], stroke=CARD, sw=1.5)
+
+
+def draw_leds(c, y):
+    x0, col = MARGIN + CARD_PAD, (CARD_W - 2 * CARD_PAD) / len(LEDS)
+    for i, (title, role, rows) in enumerate(LEDS):
+        x, right = x0 + i * col + (12 if i else 0), x0 + (i + 1) * col - (12 if i < len(LEDS) - 1 else 0)
+        if i:
+            c.path([(x - 12, y - 8), (x - 12, y + 148)], CARD_EDGE)
+        led_badge(c, x + 9, y, i + 1)
+        c.text(x + 26, y, title, bold=True)
+        c.text(x + 26, y + 18, role, F_SUB, INK_SOFT)
+        for j, (pattern, color, meaning, effect) in enumerate(rows):
+            ry = y + 48 + j * 23
+            if pattern == "profiles":
+                c.text(x + 26, ry, meaning)
+                for n, p in enumerate(used_profiles):
+                    px = right - 26 * (len(used_profiles) - n) + 6
+                    c.dot(px, ry, 4.5, PROFILE_COLORS[p])
+                    c.text(px + 8, ry, str(p), color=INK_SOFT, w=12)
+                continue
+            if pattern == "blink":
+                c.dot(x + 4.5, ry, 4, color)
+                c.dot(x + 14.5, ry, 4, color)
             else:
-                value = html.escape(k.main)
-            st = KEYSTYLE + f"fillColor={fill};strokeColor={stroke};fontColor={font};" + extra
-            if rot:
-                st += f"rotation={rot:.2f};"
-            key_ids[(li, pos)] = cell(value, st, x, y, KEY, KEY)
-        if lname in LAYER_NOTES:
-            txt, color = LAYER_NOTES[lname]
-            lines = txt.split("\n")  # "\n" in a note starts a new line
-            cell(f"<b>{html.escape(lname)} 层:</b> " + "<br>".join(html.escape(l) for l in lines),
-                 f"text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Verdana;fontSize=11;fontColor={color};",
-                 X0 - 10, oy + 240, 560, 16 * len(lines) + 4)
-
-    for li, pos, dst, color, sx, left in layer_edges():
-        _, y, _ = key_xy(li, pos)
-        ty = Y0 + dst * BLOCK_PITCH - 30
-        edge(key_ids[(li, pos)], title_ids[dst], color, [(sx, y + KEY + 20), (sx, ty)], (0.5, 1), ((0, 0.5) if left else (1, 0.5)))
-
-    for n in NOTES:
-        value = "<br>".join(f"<b>{html.escape(l)}</b>" if i == 0 else html.escape(l) for i, l in enumerate(n["lines"]))
-        nid_ = cell(value, f"text;html=1;strokeColor=none;fillColor=none;align={n['align']};verticalAlign=middle;whiteSpace=wrap;fontFamily=Verdana;fontSize=11;fontColor={n['color']};",
-                    n["x"], n["y"], n["w"], n["h"])
-        for pos, exit, entry in n["arrows"]:
-            edge(nid_, key_ids[(0, pos)], n["color"], [], exit, entry, ortho=False)
-
-    ET.ElementTree(mxfile).write(path, encoding="utf-8", xml_declaration=True)
+                if pattern == "breath":
+                    c.dot(x + 9.5, ry, 8, mix(color, CARD, 0.7))
+                c.dot(x + 9.5, ry, 4.5, color)
+            c.text(x + 26, ry, meaning)
+            c.text(right, ry, effect, color=INK_SOFT, align="right", w=80)
 
 
-# ---------------------------------------------------------------------- svg --
-def _arrow_colors():
-    return sorted({e[3] for e in layer_edges()} | {n["color"] for n in NOTES if n["arrows"]})
+def draw():
+    x0, base = MARGIN + CARD_PAD, 72
+    card_h = TITLE_H + BOARD_H + 18
+    led_y = base + card_h + 3 * TRACK
+    led_h = 270
+    first = led_y + led_h + CARD_GAP
+    tops = [base] + [first + i * (card_h + CARD_GAP) for i in range(len(layers) - 1)]
+    c = Canvas(WIDTH, tops[-1] + card_h + 30)
+    c.box(0, 0, c.width, c.height, r=20, fill=PAGE)
+    c.text(MARGIN + 4, 40, "Cornix 键位与指示灯", F_TITLE, INK, True)
+    c.text(WIDTH - MARGIN - 4, 42, "大字 = 点按　　小字 = 按住　　色块拇指键 = 按住切层", color=INK_SOFT, align="right", w=440)
+
+    ports = []
+    for li, (name, _) in enumerate(layers):
+        ports.append(draw_card(c, tops[li], card_h, f"{name} Layer", LAYER_COLORS[li]))
+        draw_board(c, x0, tops[li] + TITLE_H, li)
+        draw_notes(c, tops[li] + TITLE_H + CASE_SIDE_H + 22, name)
+    draw_base_marks(c, x0, tops[0] + TITLE_H)
+
+    draw_card(c, led_y, led_h, "指示灯", LAYER_COLORS[0])
+    draw_leds(c, led_y + 74)
+    c.text(WIDTH / 2, led_y + led_h - 22, LED_NOTE, F_SUB, INK_SOFT, align="center", w=CARD_W)
+
+    # Layer lines: thumb key -> gutter below Base -> page margin -> layer title.
+    # The outer thumb key takes the outer track, so lines never cross.
+    for left in (True, False):
+        side = [(pos, li) for pos, li in layer_keys if (KEYS[pos][0] < BOARD_W / 2) == left]
+        side.sort(key=lambda e: abs(KEYS[e[0]][0] - BOARD_W / 2), reverse=True)
+        for n, (pos, li) in enumerate(side, 1):
+            kx, ky, rot = KEYS[pos]
+            dx, dy = rotate(0, KEY / 2 + 1, rot)
+            sx, sy = x0 + kx + dx, tops[0] + TITLE_H + ky + dy
+            gutter, lane = base + card_h + n * TRACK, n * TRACK if left else WIDTH - n * TRACK
+            tx, ty = ports[li][0 if left else 1], ports[li][2]
+            c.path([(sx, sy), (sx, gutter), (lane, gutter), (lane, ty), (tx + (-3 if left else 3), ty)],
+                   LAYER_COLORS[li][1], 2, radius=14, arrow=True)
+    return c
 
 
-def write_svg(path):
-    e = html.escape
-    o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" '
-         f'font-family="Verdana, DejaVu Sans, Helvetica, Arial, sans-serif">',
-         "<defs>" + "".join(
-             f'<marker id="arr{c[1:]}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">'
-             f'<path d="M0,0 L10,5 L0,10 z" fill="{c}"/></marker>' for c in _arrow_colors()) + "</defs>",
-         f'<rect width="100%" height="100%" fill="#f4f4f4"/>']
-
-    def text(x, y, s, size, fill, anchor="middle", weight="bold"):
-        o.append(f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" fill="{fill}" text-anchor="{anchor}" font-weight="{weight}">{e(s)}</text>')
-
-    def note_box(n):
-        ax = {"left": n["x"] + 2, "right": n["x"] + n["w"] - 2, "center": n["x"] + n["w"] / 2}[n["align"]]
-        anchor = {"left": "start", "right": "end", "center": "middle"}[n["align"]]
-        lh = 13
-        y = n["y"] + n["h"] / 2 - lh * (len(n["lines"]) - 1) / 2 + 4
-        for i, l in enumerate(n["lines"]):
-            text(ax, y + i * lh, l, 10, n["color"], anchor, "bold" if i == 0 else "normal")
-
-    def line(points, color, marker=True):
-        d = " ".join(f"{x:.1f},{y:.1f}" for x, y in points)
-        o.append(f'<polyline points="{d}" fill="none" stroke="{color}" stroke-width="1.5" stroke-linejoin="round"'
-                 + (f' marker-end="url(#arr{color[1:]})"' if marker else "") + "/>")
-
-    for li, (lname, _) in enumerate(layers):
-        oy = Y0 + li * BLOCK_PITCH
-        tfill, tstroke, tfont = LAYER_COLORS[li % len(LAYER_COLORS)]
-        o.append(f'<rect x="{MID_X - 105:.1f}" y="{oy - 45}" width="210" height="30" fill="{tfill}" stroke="{tstroke}"/>')
-        text(MID_X, oy - 25, lname, 15, tfont)
-        for pos, k in enumerate(model[li]):
-            x, y, rot = key_xy(li, pos)
-            fill, stroke, font = key_style(k, li)
-            tr = f' transform="rotate({rot:.2f} {x + KEY / 2:.1f} {y + KEY / 2:.1f})"' if rot else ""
-            o.append(f"<g{tr}>")
-            if (li, pos) in held:
-                o.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{KEY}" height="{KEY}" rx="5" fill="none" stroke="{tfill}" stroke-width="2" stroke-dasharray="4 3"/>')
-            else:
-                o.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{KEY}" height="{KEY}" rx="5" fill="{fill}" stroke="{stroke}"/>')
-                cx = x + KEY / 2
-                if k.kind == "mod":
-                    text(cx, y + 21, k.main, 17, font)
-                    text(cx, y + 33, k.sub, 7, font, weight="normal")
-                elif k.sub:
-                    size = 14 if len(k.main) <= 2 else 11 if len(k.main) <= 4 else 8
-                    text(cx, y + 20, k.main, size, font)
-                    text(cx, y + 33, k.sub, 7, font, weight="normal")
-                elif k.main:
-                    size = 14 if len(k.main) <= 2 else 10 if len(k.main) <= 4 else 8
-                    text(cx, y + KEY / 2 + size * 0.36, k.main, size, font)
-            o.append("</g>")
-        if lname in LAYER_NOTES:
-            txt, color = LAYER_NOTES[lname]
-            first, *rest = txt.split("\n")
-            extra = "".join(f'<tspan x="{X0 - 8}" dy="13">{e(l)}</tspan>' for l in rest)
-            o.append(f'<text x="{X0 - 8}" y="{oy + 254}" font-size="10" fill="{color}"><tspan font-weight="bold">{e(lname)} 层:</tspan> {e(first)}{extra}</text>')
-
-    for li, pos, dst, color, sx, left in layer_edges():
-        x, y, _ = key_xy(li, pos)
-        ty = Y0 + dst * BLOCK_PITCH - 30
-        tx = MID_X - 105 if left else MID_X + 105
-        line([(x + KEY / 2, y + KEY), (x + KEY / 2, y + KEY + 20), (sx, y + KEY + 20), (sx, ty), (tx, ty)], color)
-
-    for n in NOTES:
-        note_box(n)
-        for pos, exit, entry in n["arrows"]:
-            kx, ky, _ = key_xy(0, pos)
-            line([(n["x"] + n["w"] * exit[0], n["y"] + n["h"] * exit[1]), (kx + KEY * entry[0], ky + KEY * entry[1])], n["color"])
-
-    o.append("</svg>")
-    path.write_text("\n".join(o) + "\n", encoding="utf-8")
-
-
-write_drawio(OUT_DRAWIO)
-write_svg(OUT_SVG)
-print(f"wrote {OUT_DRAWIO.relative_to(ROOT)} and {OUT_SVG.relative_to(ROOT)} ({len(layers)} layers, {len(positions)} keys)")
-if write_keymap_comments(KEYMAP):
-    print(f"rewrote key tables in {KEYMAP.relative_to(ROOT)}")
+canvas = draw()
+OUT_SVG.write_text(canvas.svg(), encoding="utf-8")
+OUT_DRAWIO.write_text(canvas.drawio(), encoding="utf-8")
+write_keymap_comments(KEYMAP)
+print(f"wrote {OUT_SVG.relative_to(ROOT)}, {OUT_DRAWIO.relative_to(ROOT)} and the key tables in {KEYMAP.relative_to(ROOT)}")
