@@ -24,7 +24,7 @@ Clones/caches ZMK under `.build/zmk-docker/`, builds `cornix_left` + `cornix_rig
 python3 draw/gen_keymap.py
 ```
 
-Parses `config/cornix.keymap` + `cornix-layouts.dtsi` and rewrites `draw/cornix_keymap.svg` (embedded in both READMEs), `draw/cornix_keymap.drawio.xml`, **and the box-drawn `//╭───┬───╮` key tables inside each layer's `bindings` in `config/cornix.keymap`** (columns sized across all layers, labels generated from the bindings). **Standard flow for any keymap change: edit the binding lines only, run the script, commit keymap + `draw/` together** — the `keymap-draw` CI job diffs both. Don't hand-align the tables; label tweaks go in `COMMENT_LABEL` (whole binding, e.g. Herdr keys) / `COMMENT_KEY` (keycode) in the script. Free-form SVG annotations (home-row mods, soft-off, encoders) live in the `NOTES` / `LAYER_NOTES` tables at the top of the script; SVG keycode labels in `KEY_LABEL`.
+Parses `config/cornix.keymap` and rewrites `draw/cornix_keymap.svg` (keymap + status-LED guide in one image, embedded in both READMEs), `draw/cornix_keymap.drawio.xml`, **and the box-drawn `//╭───┬───╮` key tables inside each layer's `bindings` in `config/cornix.keymap`** (columns sized across all layers, labels generated from the bindings). **Standard flow for any keymap change: edit the binding lines only, run the script, commit keymap + `draw/` together** — the `keymap-draw` CI job diffs both. Don't hand-align the tables; label tweaks go in `COMMENT_LABEL` (whole binding) / `COMMENT_KEY` (keycode) in the script. Diagram text lives in tables at the top of the script: `LAYER_NOTES` (corner notes per layer), `LEDS` (LED states — update when `cornix_indicator.c` effects change), `KEY_LABEL` / `BINDING_LABEL` / `ENCODER_LABEL`; colours and the four font sizes sit there too. Key geometry is an idealised, mirrored drawing (`half_geometry()`), not `cornix-layouts.dtsi`. SVG and draw.io come from one `Canvas`, so draw through it rather than editing either output.
 
 ### Tests
 
@@ -90,7 +90,7 @@ Hardware facts that constrain edits:
 
 ### Config (`config/`)
 
-- `cornix.keymap` — 50-key layout, 5 layers (Base/Number/Symbol/Nav/FN), home-row mods (`hml`/`hmr`, balanced flavor, cross-hand `hold-trigger-key-positions`), and the copy/paste combos. The FN layer's left hand is a Herdr control cluster (`HD(k)` = `⌃⌥k`: agents 1–6, focus-attention, prev/next, zoom; left encoder switches workspaces) — the `⌃⌥` prefix is reserved for Herdr, see README "Herdr / agent control keys".
+- `cornix.keymap` — 50-key layout, 5 layers (Base/Number/Symbol/Red/Green), home-row mods (`hml`/`hmr`, balanced flavor, cross-hand `hold-trigger-key-positions`), and the copy/paste combos. Red (left thumb) = arrows, BT 0–2 and the right-hand numpad; Green (right thumb) = bond clearing, output toggle, right-hand navigation/media. App-specific shortcuts belong in the host app's config, not in the keymap.
 - **The cross-half soft-off combo is *not* in the keymap** — the `csoff` behavior and `soft_off_combo` (key positions 41+46, `split-peripheral-off-on-press`) live in `boards/jzf/cornix/cornix.dtsi`, and the matching System-OFF wake wiring (`zmk,gpio-key-wakeup-trigger`, driving col 6 — the encoder-press column, so each half wakes on its encoder press) lives in each half's `.dts`. The `csoff` driver is `boards/shields/cornix_indicator/behavior_cornix_soft_off.c` (built unconditionally; binding in `dts/bindings/behaviors/`) — a copy of ZMK's soft-off that white-double-blinks the LEDs first. The `.dts` comments explain why the wake column must not be a combo key's column — read them before touching soft off.
 - `west.yml` — pins ZMK and `zmk-dongle-display` (dongle `dongle_display` shield) by SHA. Bump deliberately (see CI note above).
 
@@ -100,7 +100,7 @@ Reliability-feature specs and plans live under `docs/superpowers/specs/` and `do
 
 ## Conventions
 
-- `README.md` and `README_zh.md` are parallel English/Chinese docs with the same heading structure. Update both when changing user-facing documentation.
+- `README.md` (Chinese, default) and `README_en.md` (English) are parallel docs with the same heading structure. Update both when changing user-facing documentation.
 - Config files carry Chinese comments in places; match the surrounding language.
 - Tuning changes to `.conf`/`_defconfig` are expected to come with a comment explaining the measurement or symptom that motivated them — follow that pattern.
 
